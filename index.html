@@ -2577,7 +2577,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.88";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.91";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2588,7 +2588,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.88");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.91");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -6587,7 +6587,7 @@ async function _ackGift() {
 // during the sale (27 Nov - 31 Dec 2026, US Pacific), or any time on a device
 // opened once with ?unlimitedtest=1 (Matt's testing; the server still refuses
 // web checkout before the sale unless the uid is in UNLIMITED_TESTERS).
-const UNLIMITED_BUY_ENABLED = false;
+const UNLIMITED_BUY_ENABLED = true;   // v6.90: switched on (Matt, 2026-12-01)
 const UNLIMITED_HOURS = 360;   // v6.82: 15 days (was 168 = 7 days)
 const UNLIMITED_START_WINDOW_DAYS = 30;
 const UNLIMITED_SALE_START = Date.parse("2026-11-27T08:00:00Z");
@@ -15946,7 +15946,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "6.88"),
+      appVersion: (window.RG_GRADING_VERSION || "6.91"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -22407,7 +22407,7 @@ initFirebase();
       <!-- v6.79 UNLIMITED: shown only when UNLIMITED_BUY_ENABLED is true (see
            the UNLIMITED GRADING block in the script) and the sale is open. -->
       <button id="unlimited-buy-card" onclick="buyUnlimited()" style="display:none;align-items:center;gap:12px;background:#12200a;border:2px solid #7aa838;border-radius:10px;padding:9px 14px;cursor:pointer;text-align:left;width:100%">
-        <span style="flex-shrink:0;width:52px;height:52px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fde89a 0%,#e6bb4a 50%,#8c6a1a 100%);border:1.5px solid #5a4010;display:flex;align-items:center;justify-content:center;font:800 30px/1 'Barlow Condensed',sans-serif;color:#3a2808">&#8734;</span>
+        <img src="/assets/products/Unlimited.png" alt="" width="52" height="52" style="flex-shrink:0;object-fit:contain">
         <div style="flex:1;min-width:0">
           <div style="font-size:16px;font-weight:700;color:#e8f5d8">Unlimited Grading</div>
           <div id="price-unlimited" style="font-size:15px;font-weight:700;color:#e8f5d8;margin-top:1px">$150</div>

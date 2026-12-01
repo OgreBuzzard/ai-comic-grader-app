@@ -73,7 +73,7 @@ export default async function handler(req, res) {
     if (type === 'CONSUMPTION_REQUEST') {
       const uses = await unlimitedUsesFor(db, uid, 'iap_' + transactionId);
       await pRef.set({ consumptionRequestedAt: new Date().toISOString(), usesAtRequest: uses }, { merge: true });
-      const key = process.env.APPLE_IAP_KEY, keyId = process.env.APPLE_IAP_KEY_ID, issuer = process.env.APPLE_IAP_ISSUER_ID;
+      const key = process.env.APPLE_IAP_KEY, keyId = process.env.APPLE_IAP_KEY_ID, issuer = process.env.APPLE_IAP_ISSUER_ID || process.env.ASC_ISSUER_ID;   // v6.91: the Issuer ID is one per team - the one already in Vercel for the sales key is the same value
       if (!key || !keyId || !issuer) { console.warn('[appstore_notify] consumption request not answered: APPLE_IAP_* not set'); return res.status(200).json({ ok: true }); }
       const M = await import('app-store-server-api');
       const env = tx.environment === 'Sandbox' ? M.Environment.Sandbox : M.Environment.Production;

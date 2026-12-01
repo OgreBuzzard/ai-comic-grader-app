@@ -10,6 +10,11 @@ const PACKAGES = {
   comic_wall:  { credits: 20,  priceId: 'price_1TRibUAJVXkUtIkTjFBhmBdJ', name: 'Comic Wall'  },  // $30  ($1.50 each)
   short_box:   { credits: 100, priceId: 'price_1TRibzAJVXkUtIkTiEgc7QCM', name: 'Short Box'   },  // $100 ($1.00 each)
 };
+// v6.90: Unlimited's LIVE price id lives HERE, beside the packs - not in a
+// Vercel env var (6.79 said env var; the packs never used one and Matt
+// rightly could not find where it was meant to go). The env var
+// STRIPE_PRICE_UNLIMITED still overrides it if anyone ever sets one.
+const UNLIMITED_PRICE_ID = 'price_1UhmoVAJVXkUtIkTAN7Zxva9';   // $150 one-time - Unlimited Grading
 
 export default async function handler(req, res) {
   // v6.73: answer the CORS preflight (see check-cors.mjs for why every
@@ -40,12 +45,11 @@ export default async function handler(req, res) {
   }
 
   const { package: pkg } = req.body;
-  // v6.79: UNLIMITED. The price lives in Stripe (create a $150 one-time price
-  // and put its id in STRIPE_PRICE_UNLIMITED). Refused here - BEFORE anyone
+  // v6.79: UNLIMITED. The price id is UNLIMITED_PRICE_ID above. Refused here - BEFORE anyone
   // pays - outside the sale window, while a week is pending or running, and
   // for an account that refunded Unlimited before.
   if (pkg === 'unlimited') {
-    if (!process.env.STRIPE_PRICE_UNLIMITED) return res.status(503).json({ error: 'unlimited_not_configured', message: 'Unlimited is not available yet.' });
+    if (!(process.env.STRIPE_PRICE_UNLIMITED || UNLIMITED_PRICE_ID)) return res.status(503).json({ error: 'unlimited_not_configured', message: 'Unlimited is not available yet.' });
     // UNLIMITED_TESTERS: comma-separated uids that may buy before the sale opens (Matt's test).
     const _tester = String(process.env.UNLIMITED_TESTERS || '').split(',').map(x => x.trim()).includes(userId);
     if (!unlimitedOnSale() && !_tester) return res.status(400).json({ error: 'unlimited_not_on_sale', message: 'Unlimited is not on sale right now.' });
@@ -67,7 +71,7 @@ export default async function handler(req, res) {
     } catch (e) { console.warn('[checkout] unlimited check failed (allowing):', e && e.message); }
   }
   const selected = pkg === 'unlimited'
-    ? { credits: 0, priceId: process.env.STRIPE_PRICE_UNLIMITED, name: 'Unlimited Grading' }
+    ? { credits: 0, priceId: process.env.STRIPE_PRICE_UNLIMITED || UNLIMITED_PRICE_ID, name: 'Unlimited Grading' }
     : PACKAGES[pkg];
   if (!selected) return res.status(400).json({ error: 'Invalid package' });
 
