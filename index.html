@@ -8,6 +8,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Robograder">
   <meta name="theme-color" content="#0d0d0f">
+  <!-- v6.84: Dark Mode, applied before first paint so there is no white flash. -->
+  <script>try { if (localStorage.getItem("rg_dark") === "1") document.documentElement.classList.add("rg-dark"); } catch (e) {}</script>
 
   <!-- Meta Pixel (S22) — web/PWA only (gated out of native builds). Fires PageView
        on load; CompleteRegistration fires on new-account creation in loadUserCredits(). -->
@@ -941,7 +943,9 @@ onAuthStateChanged(auth, async user => {
     #bottom-bar {
       position: fixed; left: 0; right: 0; bottom: 0; z-index: 100;
       background: #ffffff; border-top: 1px solid #d8d0c8;
-      padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 8px);
+      /* v6.84: 24px sides, not 12 - Back and PRINT were cut by the phone's
+         rounded screen corners. */
+      padding: 8px max(24px, calc(env(safe-area-inset-right, 0px) + 12px)) calc(env(safe-area-inset-bottom, 0px) + 8px) max(24px, calc(env(safe-area-inset-left, 0px) + 12px));
       display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; gap: 10px;
       box-shadow: 0 -2px 10px rgba(40,30,10,0.06);
     }
@@ -971,7 +975,8 @@ onAuthStateChanged(auth, async user => {
       box-sizing: border-box; width: 100%; height: 48px; min-width: 0;
       padding: 0 4px; border-radius: 12px; cursor: pointer;
       display: inline-flex; align-items: center; justify-content: center; text-align: center;
-      font: 800 17px/1 'Barlow Condensed', sans-serif; letter-spacing: 1px;
+      /* v6.84, Matt: 600 not 800 - the bar was louder than the page. */
+      font: 600 17px/1 'Barlow Condensed', sans-serif; letter-spacing: 0.5px;
       white-space: nowrap; overflow: hidden;
       -webkit-tap-highlight-color: transparent;
     }
@@ -2026,6 +2031,23 @@ onAuthStateChanged(auth, async user => {
     .give-btn-ok { background: #2a7a3a; color: #fff; border-color: #1f5f2c; }
     .give-btn-ok:active { filter: brightness(0.93); }
     .give-btn-ok:disabled { opacity: 0.5; cursor: default; }
+    /* v6.84, Matt: DARK MODE, asked for by a low-vision user. The app's colours
+       are thousands of inline styles, so this is not a second palette: it
+       INVERTS the page and rotates the hue back, which keeps every text/
+       background pair at exactly the contrast it has today (black on white
+       becomes white on black) and keeps gold gold and green green. Photos,
+       video, canvases and the label preview are inverted BACK so they look
+       real. A filter on the ROOT element does not trap position:fixed, so the
+       header, bottom bar and overlays still pin. Same idea as iOS Smart Invert,
+       scoped to Robograder and switchable in Settings. */
+    html.rg-dark { filter: invert(1) hue-rotate(180deg); background: #ffffff; }
+    html.rg-dark img, html.rg-dark video, html.rg-dark canvas, html.rg-dark iframe,
+    html.rg-dark picture, html.rg-dark .rg-noinvert, html.rg-dark .lvm-preview-wrap {
+      filter: invert(1) hue-rotate(180deg);
+    }
+    /* never double-flip a photo inside something already flipped back */
+    html.rg-dark .rg-noinvert img, html.rg-dark .rg-noinvert canvas, html.rg-dark .rg-noinvert video,
+    html.rg-dark .lvm-preview-wrap img, html.rg-dark .lvm-preview-wrap canvas { filter: none; }
     #settings-panel {
       background: #141210; width: min(320px, 90vw); height: 100vh;
       overflow-y: auto; padding: 0; box-shadow: -4px 0 24px rgba(0,0,0,0.4);
@@ -2443,7 +2465,22 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
       <div class="sr-right">↓</div>
     </div>
 
-    <div class="settings-section-label">Notifications</div>
+    <div class="settings-section-label">Display</div>
+    <div class="settings-row" style="cursor:default">
+      <div style="flex:1">
+        <div class="sr-label">Dark Mode</div>
+        <div class="sr-detail">Light text on a dark background. Photos and labels keep their real colours.</div>
+      </div>
+      <div style="margin-left:12px;flex-shrink:0">
+        <label style="position:relative;display:inline-block;width:44px;height:24px;cursor:pointer">
+          <input type="checkbox" id="settings-dark-toggle" onchange="saveDarkSetting(this.checked)"
+            style="opacity:0;width:0;height:0;position:absolute">
+          <span id="settings-dark-track" style="position:absolute;inset:0;border-radius:12px;background:#2a2a2a;transition:background 0.2s"></span>
+          <span id="settings-dark-thumb" style="position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left 0.2s"></span>
+        </label>
+      </div>
+    </div>
+
     <div class="settings-section-label">Privacy</div>
     <div class="settings-row" style="cursor:default">
       <div style="flex:1">
@@ -2536,7 +2573,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.83";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.85";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2547,7 +2584,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.83");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.85");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -3302,8 +3339,9 @@ window.fmvPrintingSlug = function fmvPrintingSlug(printing) {
 // Rules the UI obeys:
 //   - graded slabs only, so the number is comparable to a predicted grade
 //   - count AND median, never a median alone ("9 listed" is the caveat)
-//   - a suspect spread (high > 8x median) prints NOTHING. A median drawn from
-//     a band full of reprints and later-volume #1s is worse than no number.
+//   - a suspect spread (high > 8x median) prints NOTHING unless the median
+//     agrees with our FMV (v6.84, _ebayFmvRescues). A median drawn from a band
+//     full of reprints and later-volume #1s is worse than no number.
 //   - fewer than the endpoint's minimum prints nothing. No "1 listed".
 // Nothing here blocks the render: the box draws, then this fills in or doesn't.
 const _ebayAskCache = Object.create(null);   // query -> result | null | "pending"
@@ -3324,8 +3362,25 @@ const _ebayAskCache = Object.create(null);   // query -> result | null | "pendin
 const EBAY_INK = "#6fb3e8";
 const FMV_INK  = "#f0c860";
 
-function _ebayAsksRender(r) {
-  if (!r || !r.n || !r.median || r.suspect) return "";
+// v6.84: A SUSPECT SPREAD IS NO LONGER AUTOMATICALLY HIDDEN. Matt: ASM #62
+// (8.8x, $313) and Venom (8.4x, $95) were hidden and both medians looked right.
+// The spread test cannot tell "one pricey outlier" from "the band is the wrong
+// book" - but our own FMV can. A suspect median is shown when it lands inside a
+// wide window around the book's FMV (a third of the low end to 3x the high
+// end). FF 1 at 4.5, the case the alarm was built for ($615 median against a
+// five-figure FMV), still prints nothing. No FMV, no rescue: hidden as before.
+// Trimming the high outlier instead was rejected: on FF 1 the expensive
+// listing was the REAL book and the cheap ones were the wrong ones.
+function _ebayFmvRescues(r, el) {
+  if (!el || !el.dataset) return false;
+  const lo = parseFloat(el.dataset.fmvlo), hi = parseFloat(el.dataset.fmvhi);
+  if (!Number.isFinite(lo) || lo <= 0) return false;
+  const top = Number.isFinite(hi) && hi > 0 ? hi : lo;
+  return r.median >= lo / 3 && r.median <= top * 3;
+}
+function _ebayAsksRender(r, el) {
+  if (!r || !r.n || !r.median) return "";
+  if (r.suspect && !_ebayFmvRescues(r, el || document.getElementById("ebay-asks-line"))) return "";
   const hdr = "font-size:12px;font-weight:800;letter-spacing:1.5px;color:#fff;text-transform:uppercase;text-align:center;line-height:1.15";
   const money = v => "$" + Math.round(v).toLocaleString();
   const sub = "from " + r.n + " listing" + (r.n === 1 ? "" : "s") + (r.widened ? ", \u00b12 grades" : "");
@@ -3366,6 +3421,8 @@ async function _ebayAsksScan(attempt) {
       console.warn("[ebay] HTTP " + resp.status + (j && j.error ? " - " + j.error : "") + " (endpoint deployed? keys in Vercel?)");
     } else if (!j || !j.n) {
       console.log("[ebay] nothing to show: " + ((j && j.reason) || "no result") + (j && j.slabbedFound ? " (" + j.slabbedFound + " slabbed listings found, none in band)" : ""));
+    } else if (j.suspect && _ebayFmvRescues(j, document.getElementById("ebay-asks-line"))) {
+      console.log("[ebay] " + j.n + " in band, median $" + j.median + ", spread " + j.spreadRatio + "x - SHOWN (median agrees with FMV)");
     } else if (j.suspect) {
       console.warn("[ebay] " + j.n + " in band, median $" + j.median + ", but spread " + j.spreadRatio + "x - SUPPRESSED (band is probably other books)");
     } else {
@@ -3412,7 +3469,7 @@ function buildPredictedGradeBox(badgesHtml, pqHtml, fmvMatch, showDisclaimer, eb
     ${badgesHtml ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;justify-content:center;margin-top:12px">${badgesHtml}</div>` : ""}
     ${pqHtml ? `<div style="margin-top:10px;white-space:nowrap">${pqHtml}</div>` : ""}
     ${fmvBlock}
-    ${ebayQuery ? `<div id="ebay-asks-line" data-eq="${esc(ebayQuery)}"></div>` : ""}
+    ${ebayQuery ? `<div id="ebay-asks-line" data-eq="${esc(ebayQuery)}"${(fmvMatch && !fmvMatch.suppressed && fmvMatch.low != null) ? ` data-fmvlo="${Number(fmvMatch.low)}" data-fmvhi="${fmvMatch.high == null ? "" : Number(fmvMatch.high)}"` : ""}></div>` : ""}
     ${disc}
   </div>`;
 }
@@ -4343,7 +4400,11 @@ function isFullAssessmentEligible(item) {
   if (item.labelDetected === true) return null;
   if (!isDeepAssessmentComplete(item)) return null;
   // v6.32 (Matt): tier 4 — $100+. Was tier 6 ($500+), and tier 7 ($1000+)
-  // before that. A completeness pass, never refunded.
+  // before that. A completeness pass, never refunded. (6.84 briefly moved it
+  // back to 6; 6.85 restored 4 - Matt had misremembered where it stood.
+  // Unlock rates at 4/5/6 from the 2026-12-01 export:
+  // shared/Notes/DEEP_FULL_UNLOCK_RATES_2026-12-01.md)
+  // PAIRED with FULL_MIN_FMV_TIER in api/assess_full.js - change both.
   if (fmvTierOf(item) >= 4) return { slots: FULL_SLOT_COUNT, slotDefs: FULL_SLOTS, reason: "fmv-tier4" };
   // S22: near-perfect books qualify too — the perfect-10 path, refunded if it stays 9.5.
   if (isNearPerfectForFull(item)) return { slots: FULL_SLOT_COUNT, slotDefs: FULL_SLOTS, reason: "near-perfect" };
@@ -5130,7 +5191,7 @@ async function migrateComicsToItems() {
   }
 }
 
-const COMIC_DATA_FIELDS = [ "title", "issue", "issueDate", "publisher", "printing", "addedLabelNotes", "grade", "pageQuality", "cgcGrade", "cgcCert", "cgcNotes", "psaGrade", "psaCert", "psaNotes", "assessedCGCGrade", "assessedPSAGrade", "predictedGrade", "gradeAtCeiling", "keyInfo", "graderNotes", "aiGraderNotes", "aiAssessment", "roboGrade", "highGradeTier", "highGradeUnlocked", "highGradeReason", "restorationCheckTier", "restorationReport", "restorationFlag", "restorationHighConfidence", "restorationCheckRan", "uvCheckRuns", "enhance", "slabbingDate", "assessmentHistory", "fullAssessmentRan", "fullUnlockReason", "deepAssessmentRan", "binding", "bindingBasis", "fullAssessmentNotes", "fullInteriorComplete", "fullTrimmingSuspected", "referenceImageUrl", "referenceVolume", "referenceYear", "referenceComparison", "referenceBackImageUrl", "refDebug", "deepUnlocked", "fullUnlocked", "restorationUnlocked", "deepRefundUsed", "deepRefundAt", "fullRefundUsed", "insertImages", "couponImages", "userDefectImages", "insertMeta", "couponMeta", "insertFinding", "couponFinding", "couponQualified", "inPrintQueue", "signatures", "gradeRevisionReason", "photograderPreFull", "format", "adultContent", "cleanUnlocked", "cleanAssessmentRan", "cleanRuns", "cleanBeforeImages", "cleanBeforeMeta", "cleanBeforeResult", "cleanAfterImages", "cleanAfterMeta", "cleanAfterResult", "cleanComparison", "conciergeGate" ];
+const COMIC_DATA_FIELDS = [ "title", "issue", "issueDate", "publisher", "printing", "addedLabelNotes", "grade", "pageQuality", "cgcGrade", "cgcCert", "cgcNotes", "psaGrade", "psaCert", "psaNotes", "assessedCGCGrade", "assessedPSAGrade", "predictedGrade", "gradeAtCeiling", "keyInfo", "graderNotes", "aiGraderNotes", "aiAssessment", "roboGrade", "highGradeTier", "highGradeUnlocked", "highGradeReason", "restorationCheckTier", "restorationReport", "restorationFlag", "restorationHighConfidence", "restorationCheckRan", "uvCheckRuns", "enhance", "slabbingDate", "assessmentHistory", "fullAssessmentRan", "fullUnlockReason", "deepAssessmentRan", "binding", "bindingBasis", "fullAssessmentNotes", "fullInteriorComplete", "fullTrimmingSuspected", "referenceImageUrl", "referenceVolume", "referenceYear", "referenceComparison", "referenceBackImageUrl", "refDebug", "deepUnlocked", "fullUnlocked", "restorationUnlocked", "deepRefundUsed", "deepRefundAt", "fullRefundUsed", "insertImages", "couponImages", "userDefectImages", "insertMeta", "couponMeta", "insertFinding", "couponFinding", "couponQualified", "inPrintQueue", "signatures", "gradeRevisionReason", "photograderPreFull", "format", "adultContent", "cleanUnlocked", "cleanAssessmentRan", "cleanRuns", "cleanBeforeImages", "cleanBeforeMeta", "cleanBeforeResult", "cleanAfterImages", "cleanAfterMeta", "cleanAfterResult", "cleanComparison", "conciergeGate", "proseGrade" ];
 
 const COMIC_DROP_FIELDS = [ "press", "uv", "clean" ];
 
@@ -5590,20 +5651,25 @@ function renderBottomBar() {
         c[0].innerHTML = "";
         c[1].innerHTML = "";
         c[2].innerHTML = graded ? `<button type="button" id="bb-print-toggle" class="${on ? "on" : ""}" aria-pressed="${on}" onclick="togglePrintModeFromBar()" aria-label="Show print queue buttons" title="Show or hide the add-to-print buttons">${on ? PRINT_ICON_SVG.replace("stroke:#7aa838", "stroke:#ffffff") : PRINT_ICON_SVG}<span id="bb-print-count" style="${n ? "" : "display:none"}">${n}</span></button>` : "";
-        c[3].innerHTML = graded ? `<button type="button" id="bb-print-go" onclick="printQueueSheet()" ${n ? "" : "disabled"}>PRINT<br>SHEET</button>` : "";
+        c[3].innerHTML = graded ? `<button type="button" id="bb-print-go" onclick="printQueueSheet()" ${n ? "" : "disabled"}><span>PRINT<br>LABEL</span></button>` : "";
       } else {
         const id = it ? esc(it.id) : "";
         c[0].innerHTML = `<button type="button" class="bb-btn" onclick="${isEdit ? "cancelForm()" : "showList()"}">Back</button>`;
         if (isEdit) {
-          c[1].innerHTML = `<button type="button" class="bb-btn bb-gold" id="save-btn-top" onclick="submitForm()" ${saveOff ? "disabled" : ""}>${formData && formData.id ? "Save" : "Add"}</button>`;
+          // v6.84: a NEW book is saved by its assessment, never by this button -
+          // "Add" only ever did anything after Enter Manually, which is gone.
+          c[1].innerHTML = (formData && formData.id) || _addManualMode
+            ? `<button type="button" class="bb-btn bb-gold" id="save-btn-top" onclick="submitForm()" ${saveOff ? "disabled" : ""}>${formData && formData.id ? "Save" : "Add"}</button>`
+            : "";
         } else {
           c[1].innerHTML = isSample ? "" : `<button type="button" class="bb-btn bb-gold" onclick="showEdit('${id}')">Edit</button>`;
         }
         // v6.83, Matt: the label thumbnail is gone - beside Edit it read as part
-        // of Edit, not of PRINT. The button now says what it prints instead:
-        // PRINT SHEET (List, the queue) / PRINT SINGLE (this one book).
+        // of Edit, not of PRINT. v6.85: PRINT LABEL in both views, two lines,
+        // one size (SINGLE/SHEET at two sizes looked wrong either way).
         c[2].innerHTML = "";
-        c[3].innerHTML = (isEdit || labelOk) ? `<button type="button" id="bb-print-go" ${isEdit || !labelOk ? "disabled" : `onclick="printLabel('${id}')"`}>PRINT<br>SINGLE</button>` : "";
+        // v6.84, Matt: shown only when it can be used - not greyed in Edit.
+        c[3].innerHTML = (!isEdit && labelOk) ? `<button type="button" id="bb-print-go" onclick="printLabel('${id}')"><span>PRINT<br>LABEL</span></button>` : "";
         _bbThumbKey = "";
       }
     }
@@ -8001,6 +8067,19 @@ function showDetail(id) {
   }
   // S20 (#53): the write-up is split by assessment level, not one growing field.
   const _mainText = selected.aiAssessment || selected.myAssessment || "";
+  // v6.84: a Batch keeps the existing write-ups but can move the grade, so the
+  // prose can name a grade that is no longer the book's. Say so. Books batched
+  // before proseGrade existed: the entry under the batch record is the grade
+  // the prose was written at.
+  let _proseG = selected.proseGrade || "";
+  if (!_proseG) {
+    const _h = Array.isArray(selected.assessmentHistory) ? selected.assessmentHistory : [];
+    if (_h[0] && _h[0]._batch && _h[1] && !_h[1]._batch && _h[1].grade) _proseG = String(_h[1].grade);
+  }
+  if (_proseG && selected.predictedGrade && parseFloat(_proseG) !== parseFloat(selected.predictedGrade) &&
+      (_mainText || selected.deepAssessment || selected.fullAssessment)) {
+    html += `<div style="margin-top:20px;font-size:13px;line-height:1.4;color:#c9c4bd;border-left:3px solid #f0c860;padding:6px 10px">The write-ups below were written when the predicted grade was ${esc(_proseG)}. A Batch has since set it to ${esc(String(selected.predictedGrade))}.</div>`;
+  }
   if (_mainText) {
     html += `<div style="margin-top:20px"><div class="section-label">Main Assessment</div><div class="notes-box" style="font-style:normal">${esc(_mainText)}</div></div>`;
   }
@@ -8191,7 +8270,23 @@ async function printLabel(id) {
     // sheet with the label placed at an Avery grid position. List view's
     // printQueueSheet() still calls openLabelViewer WITHOUT this, so batch
     // sheet printing is unchanged.
-    mod.openLabelViewer(comic, [comic], { single: true });
+    // v6.84: the single-label viewer edits Asking Price; save it to the book.
+    // A merge write of the one field, like the print-queue toggle - not a
+    // full saveItem, which restamps the client and re-latches tiers.
+    mod.openLabelViewer(comic, [comic], {
+      single: true,
+      onAskingPrice: async (val) => {
+        if (!window._currentUser || comic.id === SAMPLE_COMIC_ID) return;
+        await fsSetDoc(fsDoc(window._db, "users", window._currentUser.uid, "items", comic.id), { askingPrice: val }, { merge: true });
+        comic.askingPrice = val;
+        // Detail's Cost Breakdown is behind the modal; redraw it in place.
+        if (view === "detail" && selected && selected.id === comic.id) {
+          const y = window.scrollY || 0;
+          const ly = _listScrollY;   // showDetail records the list's scroll; keep the real one
+          try { showDetail(comic.id); _listScrollY = ly; requestAnimationFrame(() => window.scrollTo(0, y)); } catch (e) {}
+        }
+      }
+    });
   } catch (e) {
     alert("Failed to load label printer: " + e.message);
   }
@@ -14233,6 +14328,15 @@ async function submitBatchAssessment() {
     // it would have been the odd choice.)
     resetUvCheckAllowance();
     if (avgPG) {
+      // v6.84: the write-ups are kept (above), so record the grade they were
+      // written at when the batch moves it. ASM #252 (3SRFR7): Main/Deep/Full
+      // said "9.0 stands", the batch then made it 9.2, and Detail showed both
+      // with nothing to say which was current. First move wins - a second
+      // batch must not restamp prose that was never rewritten.
+      if (avgPG !== formData.predictedGrade && !formData.proseGrade && formData.predictedGrade &&
+          (formData.aiAssessment || formData.deepAssessment || formData.fullAssessment)) {
+        formData.proseGrade = formData.predictedGrade;
+      }
       // PG is averaged and rounded to the half point, same as RG. The slab's
       // official grade (formData.cgcGrade) is untouched — only our prediction.
       formData.predictedGrade = avgPG;
@@ -14973,6 +15077,24 @@ function savePublicSetting(val) {
   if (thumb) thumb.style.left = val ? "23px" : "3px";
 }
 
+// v6.84: Dark Mode. Per device (localStorage), like the other display
+// settings - a phone and an iPad can differ. The class is also set by the
+// tiny script under theme-color, before first paint.
+function saveDarkSetting(val) {
+  try { localStorage.setItem("rg_dark", val ? "1" : "0"); } catch (e) {}
+  document.documentElement.classList.toggle("rg-dark", !!val);
+  const track = document.getElementById("settings-dark-track");
+  const thumb = document.getElementById("settings-dark-thumb");
+  if (track) track.style.background = val ? "#3a7a20" : "#2a2a2a";
+  if (thumb) thumb.style.left = val ? "23px" : "3px";
+}
+function loadDarkSetting() {
+  const on = document.documentElement.classList.contains("rg-dark");
+  const cb = document.getElementById("settings-dark-toggle");
+  if (cb) cb.checked = on;
+  saveDarkSetting(on);
+}
+
 function loadPublicSetting() {
   try {
     const stored = localStorage.getItem("rg_public_default");
@@ -15442,6 +15564,7 @@ async function copyTransferCode() {
 
 function openSettings() {
   loadPublicSetting();
+  loadDarkSetting();
   loadTrainingSetting();
   const overlay = document.getElementById("settings-overlay");
   if (!overlay) return;
@@ -15734,7 +15857,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "6.83"),
+      appVersion: (window.RG_GRADING_VERSION || "6.85"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -16138,6 +16261,7 @@ async function _completeAssessmentInner(opts) {
   formData.assessedCGCGrade = _snapPgToLadder(cgc.grade || "", "assess-result");
   formData.assessedPSAGrade = psa.grade ? String(psa.grade).includes(".") ? String(psa.grade) : parseFloat(psa.grade).toFixed(1) : "";
   formData.predictedGrade = _snapPgToLadder(cgc.grade || "", "assess-result");
+  formData.proseGrade = "";   // v6.84: fresh write-up, written at this grade
   // The server sets gradeAtCeiling on both the Main and the Deep result, so a
   // Deep overwrites the Main's answer here rather than inheriting it.
   formData.gradeAtCeiling = !!cgc.gradeAtCeiling;
@@ -17487,7 +17611,7 @@ function renderForm() {
     if (showLabelNotesEdit) return "";
     if (!formData.keyInfo) return "";
     return `<div><label class="field-label">Key Info</label><textarea rows="3" readonly style="cursor:not-allowed;background:#ffffff;color:#1a1614" title="Key Info is populated by the assessment when the issue is in the recognized-key list. Not user-editable.">${esc(formData.keyInfo || "")}</textarea></div>`;
-  })()}\n    ${formData.cgcGrade || formData.psaGrade || formData.graderNotes ? `<div><label class="field-label">Grader Notes</label><textarea rows="${formData.graderNotes ? 5 : 3}" style="font-style:italic" placeholder="Manually enter official grader notes. These will be considered in assessment predictions." oninput="formData.graderNotes=this.value">${esc(formData.graderNotes || "")}</textarea></div>` : ""}\n    ${formData.aiAssessment ? `<div><label class="field-label">Main Assessment</label><textarea rows="${Math.max(8, Math.ceil(formData.aiAssessment.length / 80))}" readonly style="cursor:not-allowed" title="Populated by the assessment. Not user-editable.">${esc(formData.aiAssessment)}</textarea></div>` : ""}\n    ${formData.deepAssessment ? `<div><label class="field-label">Deep Assessment</label><textarea rows="${Math.max(5, Math.ceil(formData.deepAssessment.length / 80))}" readonly style="cursor:not-allowed" title="Populated by the Deep pass.">${esc(formData.deepAssessment)}</textarea></div>` : ""}\n    ${formData.fullAssessment ? `<div><label class="field-label">Full Assessment</label><textarea rows="${Math.max(5, Math.ceil(formData.fullAssessment.length / 80))}" readonly style="cursor:not-allowed" title="Populated by the Full pass.">${esc(formData.fullAssessment)}</textarea></div>` : ""}\n    ${formData.gradeRevisionReason ? `<div><label class="field-label">Grade Revision</label><textarea rows="${Math.max(3, Math.ceil(formData.gradeRevisionReason.length / 80))}" readonly style="cursor:not-allowed" title="Why a Deep or Full pass moved the grade.">${esc(formData.gradeRevisionReason)}</textarea></div>` : ""}\n    ${(() => { const _rf = restorationFlagList(formData); return _rf.length ? `<div><label class="field-label">Restoration Noted During Grading</label><textarea rows="${Math.max(2, _rf.length)}" readonly style="cursor:not-allowed" title="Raised by the grading pass from ordinary-light photos. Not a UV finding.">${esc(_rf.join("\n"))}</textarea></div>` : ""; })()}\n    ${formData.restorationReport ? `<div><label class="field-label">UV Check</label><textarea rows="${Math.max(5, Math.ceil((formData.restorationReport || "").length / 80))}" readonly style="cursor:not-allowed" title="Populated by the UV Check.">${esc(formData.restorationReport)}</textarea></div>` : ""}\n    ${renderAssessmentHistorySection(formData.assessmentHistory, true)}\n    ${formData.psaNotes ? `<div><label class="field-label" style="color:#e87a7a">PSA Variance</label><textarea rows="5" style="border-color:#5c1a1a" oninput="formData.psaNotes=this.value">${esc(formData.psaNotes || "")}</textarea></div>` : ""}\n\n    \x3c!-- Acquisition metadata (moved 2026-10-17 per Matt): Date Acquired and\n         Seller now sit BELOW the write-ups and the Assessment History and\n         ABOVE Cost Breakdown. Grading Date (slabbingDate) was removed outright in\n         the same pass — it meant the date CGC slabbed the book, nobody filled\n         it in, and the Robograde date already covers anything we graded. --\x3e\n    ${formData.id ? renderAssessmentMap(formData) : ""}\n    ${df("Date Acquired", "dateAcquired")}\n    <div><label class="field-label">Seller</label>\n      <input value="${esc(formData.seller || "")}" list="seller-list" oninput="formData.seller=this.value;updateSellerList(this.value)" placeholder="Name / source" autocomplete="off">\n      <datalist id="seller-list">${getSellerSuggestions().map(s => `<option value="${esc(s)}">`).join("")}</datalist>\n    </div>\n    \x3c!-- v6.27: My Grade moved here, below Seller and above Cost Breakdown.\n         It is the owner's OWN opinion of the grade - personal record-keeping,\n         like the price and the seller. Beside the RG score it read as a\n         Robograder output. It never reaches the public listing: api/lookup.js\n         does not project it. --\x3e\n    ${formData.grade || formData.roboGrade ? `<div class="form-grid-2">\n      <div><label class="field-label">My Grade</label><select class="rg-select rg-select-grade${formData.grade ? "" : " is-empty"}" onchange="formData.grade=this.value;this.classList.toggle('is-empty', !this.value)">\n        <option value="">Select grade</option>\n        ${GRADES.map(g => `<option value="${g}"${formData.grade === g ? " selected" : ""}>${g} — ${GRADE_LABELS[g]}</option>`).join("")}\n      </select></div>\n    </div>` : ""}\n    \n    \x3c!-- Enhancement Candidate (S11): renamed from "Enhance Candidate"; moved\n         to between Condition Assessment and Cost Breakdown per user direction. --\x3e\n    \x3c!-- S20: Enhancement Candidate control hidden per request (odd inclusion, often inaccurate). Kept for future use: <div><label class="field-label">Enhancement Candidate</label><div style="display:flex;gap:10px">\${treatBtn("enhance", "Enhance")}</div></div> --\x3e\n\n    \x3c!-- Cost Breakdown (S11): now includes FMV ($) and FMV Date inside the\n         container, since they're financial fields conceptually grouped with\n         the cost data. --\x3e\n    <div class="cost-box">\n      <div class="section-label" style="margin-bottom:12px">Cost Breakdown</div>\n      <div class="form-grid-2">\n        ${mf("Purchase Price ($)", "purchasePrice")}\n        ${mf("Taxes / Fees / Shipping ($)", "taxesFeesShipping")}\n        ${mf("Asking Price ($)", "askingPrice")}\n      </div>\n    </div>\n\n    <div><label class="field-label">My Notes <span style="font-weight:600;letter-spacing:0;text-transform:none;color:#7a8a6a">\u2014 private, never shown publicly</span></label><textarea rows="2" oninput="formData.notes=this.value" placeholder="Personal notes, purchase context, etc.">${esc(formData.notes || "")}</textarea></div>\n    ${""}\n    \n    <div style="display:flex;gap:10px;padding-top:4px">\n      ${isEdit ? "" : `<button id="save-btn" class="rg-btn rg-btn-primary rg-btn-lg" onclick="submitForm()" ${(formData.title?.trim() && !isUploadInFlight()) ? "" : "disabled"} style="${isUploadInFlight() ? "opacity:0.55;cursor:progress" : ""}">${isUploadInFlight() ? "Uploading photos\u2026" : "Add to Collection"}</button>`}\n      <button class="rg-btn rg-btn-secondary rg-btn-lg" onclick="cancelForm()">Cancel</button>\n    </div>\n    ` : `\n    \x3c!-- Add-flow collapsed state (S11): show only the Enter Manually button.\n         Steers users toward photos-first by hiding the form fields until\n         either (a) they tap Enter Manually, or (b) an assessment runs and\n         _assessed becomes true. Edit view always shows the full form.\n         S14: ownership cycle pill inserted above Enter Manually. Lets a\n         user mark a book as Owned (default) / Watching / Sold before\n         assessing — so they can assess someone else's book without\n         claiming it, or track a book they're considering buying. Same\n         pill style as detail and edit views (color-coded by state),\n         centered between the two full-width buttons. Public-listing is\n         locked off whenever ownership !== 'Owned'; the cycleOwnership\n         handler clears formData.publicListing on transitions out of\n         Owned so a stale 'true' can't be saved. --\x3e\n    ${(() => {
+  })()}\n    ${formData.cgcGrade || formData.psaGrade || formData.graderNotes ? `<div><label class="field-label">Grader Notes</label><textarea rows="${formData.graderNotes ? 5 : 3}" style="font-style:italic" placeholder="Manually enter official grader notes. These will be considered in assessment predictions." oninput="formData.graderNotes=this.value">${esc(formData.graderNotes || "")}</textarea></div>` : ""}\n    ${formData.aiAssessment ? `<div><label class="field-label">Main Assessment</label><textarea rows="${Math.max(8, Math.ceil(formData.aiAssessment.length / 80))}" readonly style="cursor:not-allowed" title="Populated by the assessment. Not user-editable.">${esc(formData.aiAssessment)}</textarea></div>` : ""}\n    ${formData.deepAssessment ? `<div><label class="field-label">Deep Assessment</label><textarea rows="${Math.max(5, Math.ceil(formData.deepAssessment.length / 80))}" readonly style="cursor:not-allowed" title="Populated by the Deep pass.">${esc(formData.deepAssessment)}</textarea></div>` : ""}\n    ${formData.fullAssessment ? `<div><label class="field-label">Full Assessment</label><textarea rows="${Math.max(5, Math.ceil(formData.fullAssessment.length / 80))}" readonly style="cursor:not-allowed" title="Populated by the Full pass.">${esc(formData.fullAssessment)}</textarea></div>` : ""}\n    ${formData.gradeRevisionReason ? `<div><label class="field-label">Grade Revision</label><textarea rows="${Math.max(3, Math.ceil(formData.gradeRevisionReason.length / 80))}" readonly style="cursor:not-allowed" title="Why a Deep or Full pass moved the grade.">${esc(formData.gradeRevisionReason)}</textarea></div>` : ""}\n    ${(() => { const _rf = restorationFlagList(formData); return _rf.length ? `<div><label class="field-label">Restoration Noted During Grading</label><textarea rows="${Math.max(2, _rf.length)}" readonly style="cursor:not-allowed" title="Raised by the grading pass from ordinary-light photos. Not a UV finding.">${esc(_rf.join("\n"))}</textarea></div>` : ""; })()}\n    ${formData.restorationReport ? `<div><label class="field-label">UV Check</label><textarea rows="${Math.max(5, Math.ceil((formData.restorationReport || "").length / 80))}" readonly style="cursor:not-allowed" title="Populated by the UV Check.">${esc(formData.restorationReport)}</textarea></div>` : ""}\n    ${renderAssessmentHistorySection(formData.assessmentHistory, true)}\n    ${formData.psaNotes ? `<div><label class="field-label" style="color:#e87a7a">PSA Variance</label><textarea rows="5" style="border-color:#5c1a1a" oninput="formData.psaNotes=this.value">${esc(formData.psaNotes || "")}</textarea></div>` : ""}\n\n    \x3c!-- Acquisition metadata (moved 2026-10-17 per Matt): Date Acquired and\n         Seller now sit BELOW the write-ups and the Assessment History and\n         ABOVE Cost Breakdown. Grading Date (slabbingDate) was removed outright in\n         the same pass — it meant the date CGC slabbed the book, nobody filled\n         it in, and the Robograde date already covers anything we graded. --\x3e\n    ${formData.id ? renderAssessmentMap(formData) : ""}\n    \x3c!-- v6.84, Matt: Asking Price on its own, above Date Acquired - it is what\n         the book is for sale at, not part of what it cost. --\x3e\n    <div class="form-grid-2">${mf("Asking Price ($)", "askingPrice")}<div></div></div>\n    ${df("Date Acquired", "dateAcquired")}\n    <div><label class="field-label">Seller</label>\n      <input value="${esc(formData.seller || "")}" list="seller-list" oninput="formData.seller=this.value;updateSellerList(this.value)" placeholder="Name / source" autocomplete="off">\n      <datalist id="seller-list">${getSellerSuggestions().map(s => `<option value="${esc(s)}">`).join("")}</datalist>\n    </div>\n    \x3c!-- v6.27: My Grade moved here, below Seller and above Cost Breakdown.\n         It is the owner's OWN opinion of the grade - personal record-keeping,\n         like the price and the seller. Beside the RG score it read as a\n         Robograder output. It never reaches the public listing: api/lookup.js\n         does not project it. --\x3e\n    ${formData.grade || formData.roboGrade ? `<div class="form-grid-2">\n      <div><label class="field-label">My Grade</label><select class="rg-select rg-select-grade${formData.grade ? "" : " is-empty"}" onchange="formData.grade=this.value;this.classList.toggle('is-empty', !this.value)">\n        <option value="">Select grade</option>\n        ${GRADES.map(g => `<option value="${g}"${formData.grade === g ? " selected" : ""}>${g} — ${GRADE_LABELS[g]}</option>`).join("")}\n      </select></div>\n    </div>` : ""}\n    \n    \x3c!-- Enhancement Candidate (S11): renamed from "Enhance Candidate"; moved\n         to between Condition Assessment and Cost Breakdown per user direction. --\x3e\n    \x3c!-- S20: Enhancement Candidate control hidden per request (odd inclusion, often inaccurate). Kept for future use: <div><label class="field-label">Enhancement Candidate</label><div style="display:flex;gap:10px">\${treatBtn("enhance", "Enhance")}</div></div> --\x3e\n\n    \x3c!-- v6.85, Matt: no Cost Breakdown container - two fields do not need a box.\n         Asking Price lives above Date Acquired. --\x3e\n    <div class="form-grid-2" style="align-items:end">\n      ${mf("Purchase Price ($)", "purchasePrice")}\n      ${mf("Taxes / Fees / Shipping ($)", "taxesFeesShipping")}\n    </div>\n\n    <div><label class="field-label">My Notes <span style="font-weight:600;letter-spacing:0;text-transform:none;color:#7a8a6a">\u2014 private, never shown publicly</span></label><textarea rows="2" oninput="formData.notes=this.value" placeholder="Personal notes, purchase context, etc.">${esc(formData.notes || "")}</textarea></div>\n    ${""}\n    \n    <div style="display:flex;gap:10px;padding-top:4px">\n      ${isEdit ? "" : `<button id="save-btn" class="rg-btn rg-btn-primary rg-btn-lg" onclick="submitForm()" ${(formData.title?.trim() && !isUploadInFlight()) ? "" : "disabled"} style="${isUploadInFlight() ? "opacity:0.55;cursor:progress" : ""}">${isUploadInFlight() ? "Uploading photos\u2026" : "Add to Collection"}</button>`}\n      <button class="rg-btn rg-btn-secondary rg-btn-lg" onclick="cancelForm()">Cancel</button>\n    </div>\n    ` : `\n    \x3c!-- Add-flow collapsed state (S11): show only the Enter Manually button.\n         Steers users toward photos-first by hiding the form fields until\n         either (a) they tap Enter Manually, or (b) an assessment runs and\n         _assessed becomes true. Edit view always shows the full form.\n         S14: ownership cycle pill inserted above Enter Manually. Lets a\n         user mark a book as Owned (default) / Watching / Sold before\n         assessing — so they can assess someone else's book without\n         claiming it, or track a book they're considering buying. Same\n         pill style as detail and edit views (color-coded by state),\n         centered between the two full-width buttons. Public-listing is\n         locked off whenever ownership !== 'Owned'; the cycleOwnership\n         handler clears formData.publicListing on transitions out of\n         Owned so a stale 'true' can't be saved. --\x3e\n    ${(() => {
     const own = formData.ownership || "Owned";
     const styleByState = {
       Owned: {
@@ -17514,7 +17638,7 @@ function renderForm() {
     const s = styleByState[own] || styleByState["Owned"];
     void s;
     return ""; // S20 (#46): collapsed add-flow pill removed; the segmented pill renders above the image slots in every form state.
-  })()}\n    <div style="display:flex;justify-content:center;margin-top:8px">\n      <button class="rg-btn rg-btn-secondary rg-btn-lg" onclick="enterManualMode()" style="width:75%">Enter Manually</button>\n    </div>\n    `}\n  </div>`;
+  })()}\n    ${/* v6.84, Matt: Enter Manually is off. 17 of 6,014 books were ever entered by hand, 10 of them Matt's own, and a hand-entered book is a way round the identification. enterManualMode() and the manual form are left in place, unreachable. */ ""}\n    `}\n  </div>`;
   document.getElementById("main").innerHTML = html;
   renderBottomBar();
   _maybeRefreshLocalPG(); // S21: refresh the on-device Photograder pre-check if images changed
@@ -17676,349 +17800,358 @@ function _prewarmCropCache(urls) {
 // WHY IT PADS OUTWARD. /api/assess terminates at CROP_FAILURE when a cover
 // edge runs off the frame, and main_prompt.js's EDGE SILHOUETTE test can
 // only see a missing piece against visible background. So the box is the
-// detected book outline plus ~1cm of background on all four sides. A crop
-// tight to the book is WORSE than no crop. AUTOCROP_PAD_FRAC is that 1cm
-// expressed against a comic's 6.625in (16.83cm) width; a magazine at 8.5in
-// gets ~1.3cm, which is the harmless direction.
+// detected book outline plus background on all four sides - 1.5cm since
+// v6.85 (Matt: at 1cm spine ticks, chipping and corner wear were hard to
+// see). A crop tight to the book is WORSE than no crop. AUTOCROP_PAD_FRAC is
+// that margin against a comic's 6.625in (16.83cm) width.
 //
 // WHY THE DETECTOR IS SPLIT FROM THE CANVAS. autocropDetect() is pure - a
 // grayscale array in, normalised fractions out - so test-autocrop.mjs can
 // slice it out of this file and run it in node against synthetic images.
 // The canvas half (autocropFromImage) is ten lines and untestable; keeping
 // it thin is the point.
-const AUTOCROP_PAD_CM     = 1.0;
+const AUTOCROP_PAD_CM     = 1.5;            // v6.85, Matt: 1.0 was too tight to read edge wear
 const AUTOCROP_BOOK_W_CM  = 16.83;          // comic trim width, 6.625 in
-const AUTOCROP_PAD_FRAC   = AUTOCROP_PAD_CM / AUTOCROP_BOOK_W_CM;   // 0.0594
-const AUTOCROP_MIN_CONF   = 0.50;
+const AUTOCROP_PAD_FRAC   = AUTOCROP_PAD_CM / AUTOCROP_BOOK_W_CM;   // 0.0891
+const AUTOCROP_MIN_CONF   = 0.75;           // rectangularity of the found object
 const AUTOCROP_SAMPLE_W   = 320;            // detection runs on a downscale
 
-function _acMedian(arr) {
-  if (!arr || !arr.length) return 0;
-  const a = Array.prototype.slice.call(arr).sort(function (x, y) { return x - y; });
-  return a[a.length >> 1];
+// ── v6.85: AUTO-CROP REWRITE — LAYERS, GROWN IN FROM THE FRAME ─────────────
+// The v6.52-6.63 detector compared every pixel with ONE background colour
+// taken from a ring round the frame. Real desks defeated it: light falls off
+// across a table, a cutting mat sits between table and book, a sheet of paper
+// sits under an insert. On Matt's 23 real captures it boxed 3, 2 of them wrong.
+//
+// This one never models "the background" as a colour. It GROWS regions:
+//   1. Blur, then flood from every frame-border pixel, stepping to a neighbour
+//      only when the two are nearly the same colour (AC_STEP). A gradual
+//      shadow is a chain of small steps, so it is crossed; a book edge is one
+//      big step, so it is not. Whatever the flood cannot reach is the object.
+//   2. Take the biggest central object. If it is a cutting mat or a sheet of
+//      paper, the book is inside it: flood again from the object's own rim
+//      inward, this time also allowing anything close to the rim's colour
+//      (AC_LAYER_TOL) - that is what crosses a mat's printed grid lines.
+//      Accept the peel only when what is left is (a) a solid rectangle,
+//      (b) a real share of the object and (c) inset on at least THREE sides.
+//      (c) is what tells a mat from a cover: a mat surrounds the book; the
+//      white margin of a cover on a white table touches one side.
+//   3. The object must be a rectangle (fill of its own rotated bounding box,
+//      AUTOCROP_MIN_CONF) and must not touch the frame. Otherwise: no
+//      suggestion, the whole image stays selected, the user crops by hand.
+// A box that is too big (the mat) only costs a manual nudge. A box that cuts
+// the book costs the grade - every rule here leans toward too big.
+//
+// Measured on the 23 real captures in shared/Inbox/autocrop_samples
+// (contact sheet: shared/Notes/autocrop_v6.85_results.png): 15 boxes, every
+// one containing the whole book - 10 on the book, 5 on the mat or sheet of
+// paper under it - and 8 refusals (open books and mats running off the
+// frame, low raking shots). The old detector boxed 3, 2 of them wrong.
+// Skew on synthetic rotations of a real cover: within 0.25 degrees.
+const AC_STEP        = 4.5;   // neighbour colour step allowed inside one surface
+const AC_LAYER_TOL   = 30;    // distance from a layer's rim colour still counted as that layer
+const AC_BLUR_PASSES = 4;     // washes out mat grid lines and wood grain
+const AC_MAX_PEEL    = 2;
+// Mean colour step inside a peeled layer (blurred planes, rim excluded). On the
+// real captures a cutting mat or bare paper measured 1.7-4.3; the white margin
+// of a cover, the facing page of an open book, measured 5.1-11.6. Peeling
+// those cuts the book, so above this it is not a surface and is not peeled.
+const AC_PLAIN       = 4.8;
+const AC_PLAIN_OFF   = 2.6;   // the same, when the outer object runs off the frame (mats measured 1.7-2.4; a facing page 3.0)     // table -> mat -> book is the deepest real case
+
+function _acBlurPlanes(rgb, w, h) {
+  const n = w * h;
+  const ch = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  for (let i = 0; i < n; i++) { ch[0][i] = rgb[i * 3]; ch[1][i] = rgb[i * 3 + 1]; ch[2][i] = rgb[i * 3 + 2]; }
+  const tmp = new Float32Array(n);
+  for (const a of ch) {
+    for (let pass = 0; pass < AC_BLUR_PASSES; pass++) {
+      for (let y = 0; y < h; y++) {
+        const o = y * w;
+        for (let x = 0; x < w; x++) tmp[o + x] = (a[o + (x > 0 ? x - 1 : x)] + a[o + x] + a[o + (x < w - 1 ? x + 1 : x)]) / 3;
+      }
+      for (let y = 0; y < h; y++) {
+        const oa = (y > 0 ? y - 1 : y) * w, o = y * w, ob = (y < h - 1 ? y + 1 : y) * w;
+        for (let x = 0; x < w; x++) a[o + x] = (tmp[oa + x] + tmp[o + x] + tmp[ob + x]) / 3;
+      }
+    }
+  }
+  return ch;
+}
+
+function _acErode(mask, w, h, r) {
+  const n = w * h, er = new Uint8Array(n);
+  // separable: a square erosion is a horizontal then a vertical run test
+  const tmp = new Uint16Array(n);   // run lengths: Uint8 wraps at 256 rows
+  for (let y = 0; y < h; y++) {
+    let run = 0;
+    const o = y * w;
+    for (let x = 0; x < w; x++) { run = mask[o + x] ? run + 1 : 0; tmp[o + x] = run; }
+  }
+  // tmp holds run length ending at x; a pixel survives if the window [x-r,x+r] is all set
+  const hz = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = r; x < w - r; x++) hz[y * w + x] = tmp[y * w + x + r] >= 2 * r + 1 ? 1 : 0;
+  for (let x = 0; x < w; x++) {
+    let run = 0;
+    for (let y = 0; y < h; y++) { run = hz[y * w + x] ? run + 1 : 0; tmp[y * w + x] = run; }
+  }
+  for (let x = 0; x < w; x++) for (let y = r; y < h - r; y++) er[y * w + x] = tmp[(y + r) * w + x] >= 2 * r + 1 ? 1 : 0;
+  return er;
+}
+
+// Square-kernel opening: cuts thin bridges (a cable, a shadow line) that would
+// otherwise join the book to something touching the frame.
+function _acOpen(mask, w, h, r) {
+  const n = w * h, er = new Uint8Array(n), out = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let v = 1;
+    for (let dy = -r; dy <= r && v; dy++) for (let dx = -r; dx <= r; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h || !mask[yy * w + xx]) { v = 0; break; }
+    }
+    er[y * w + x] = v;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!mask[y * w + x]) continue;
+    let v = 0;
+    for (let dy = -r; dy <= r && !v; dy++) for (let dx = -r; dx <= r; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < w && yy < h && er[yy * w + xx]) { v = 1; break; }
+    }
+    out[y * w + x] = v;
+  }
+  return out;
+}
+
+// The biggest, most central connected blob of `mask`, or null.
+function _acCentralBlob(mask, w, h, queue) {
+  const n = w * h, comp = new Int32Array(n).fill(-1);
+  let best = null, bestScore = -1, id = 0;
+  for (let s = 0; s < n; s++) {
+    if (comp[s] !== -1 || !mask[s]) continue;
+    let qh = 0, qt = 0, cnt = 0, x0 = w, x1 = 0, y0 = h, y1 = 0, sx = 0, sy = 0;
+    queue[qt++] = s; comp[s] = id;
+    while (qh < qt) {
+      const i = queue[qh++], x = i % w, y = (i - x) / w;
+      cnt++; sx += x; sy += y;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && comp[i - 1] === -1 && mask[i - 1]) { comp[i - 1] = id; queue[qt++] = i - 1; }
+      if (x < w - 1 && comp[i + 1] === -1 && mask[i + 1]) { comp[i + 1] = id; queue[qt++] = i + 1; }
+      if (y > 0 && comp[i - w] === -1 && mask[i - w]) { comp[i - w] = id; queue[qt++] = i - w; }
+      if (y < h - 1 && comp[i + w] === -1 && mask[i + w]) { comp[i + w] = id; queue[qt++] = i + w; }
+    }
+    if (cnt >= 0.03 * n) {
+      const dc = Math.hypot((sx / cnt - w / 2) / w, (sy / cnt - h / 2) / h);
+      const sc = cnt * (1 - Math.min(0.9, dc * 1.5));
+      if (sc > bestScore) { bestScore = sc; best = { id, cnt, x0, x1, y0, y1 }; }
+    }
+    id++;
+  }
+  if (!best) return null;
+  const m = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (comp[i] === best.id) m[i] = 1;
+  best.mask = m;
+  return best;
+}
+
+// Principal-axis skew (degrees, -45..45) and how completely the blob fills
+// its own rotated bounding box. 1.0 is a perfect rectangle at any angle.
+function _acShape(b, w) {
+  let m = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+  for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) {
+    if (!b.mask[y * w + x]) continue;
+    m++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+  }
+  if (!m) return { skew: 0, fill: 0, area: 0 };
+  const mx = sx / m, my = sy / m;
+  const ang = 0.5 * Math.atan2(2 * (sxy / m - mx * my), (sxx / m - mx * mx) - (syy / m - my * my));
+  let skew = ang * 180 / Math.PI;
+  while (skew > 45) skew -= 90;
+  while (skew <= -45) skew += 90;
+  // The principal axis is only a first guess - shadows and a soft edge pull
+  // it a degree or two. Refine to the MINIMUM-AREA bounding box over the
+  // outline, which is exact for a rectangle: search +-4 degrees round the
+  // guess in quarter-degree steps.
+  const pts = [];
+  for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) {
+    const i = y * w + x;
+    if (!b.mask[i]) continue;
+    if (x === b.x0 || x === b.x1 || y === b.y0 || y === b.y1 || !b.mask[i - 1] || !b.mask[i + 1] || !b.mask[i - w] || !b.mask[i + w]) pts.push(x - mx, y - my);
+  }
+  let bestArea = Infinity, bestSkew = skew;
+  for (let d = -4; d <= 4.001; d += 0.25) {
+    const a2 = skew + d, r = -a2 * Math.PI / 180, co = Math.cos(r), si = Math.sin(r);
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    for (let k = 0; k < pts.length; k += 2) {
+      const u = pts[k] * co - pts[k + 1] * si, v = pts[k] * si + pts[k + 1] * co;
+      if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    const ar = (u1 - u0 + 1) * (v1 - v0 + 1);
+    if (ar < bestArea) { bestArea = ar; bestSkew = a2; }
+  }
+  return { skew: bestSkew, fill: m / Math.max(1, bestArea), area: m };
 }
 
 // gray: Uint8ClampedArray|Array of length >= w*h, 0-255 luminance.
-// rgb:  OPTIONAL, w*h*3 bytes. With no rgb the distance is |luminance - bg|,
-//       so the gray-only path and every test written against it are unchanged.
-// Returns { ok, left, top, right, bottom, confidence, method }, bounds as
-// fractions of w/h describing the BOOK, unpadded.
-//
-// COLOUR AND PEELING, AND THEY ONLY WORK TOGETHER. A real desk is three levels
-// - table, cutting mat, comic - and the border ring is the TABLE, so the first
-// object found is the mat in any colour space. Hence peeling: find an object,
-// look again inside it. What stops it burrowing into artwork is _acField's
-// background test, not a depth limit. Colour matters separately: a green mat
-// and a mid-tone cover are neighbours in luminance and far apart in RGB, and
-// that collision is what made the grayscale mask pick out a black logo.
-// The gradient snap runs on the DISTANCE FIELD, not luminance - inside the
-// book the distance is uniformly large, so artwork barely registers.
-//
-// Measured state, and why this is still not finished:
-// shared/Notes/AUTOCROP_v6.63_NEGATIVE_RESULT.md. It refuses on all eight
-// of Matt's real captures (0 wrong boxes, against 2 in v6.62), so the feature
-// is safe and does not fire. A refusal costs nothing: the whole image stays
-// selected and the user crops by hand.
-const AUTOCROP_PEEL_MAX    = 2;      // table -> mat -> book is the deepest real case
-const AUTOCROP_PEEL_SHRINK = 0.80;   // an inner box must be this much smaller to count
-
-function _acDistTo(px, i, bg) {
-  if (px.rgb) {
-    const p = i * 3;
-    const dr = px.rgb[p] - bg[0], dg = px.rgb[p + 1] - bg[1], db = px.rgb[p + 2] - bg[2];
-    return Math.sqrt(dr * dr + dg * dg + db * db);
-  }
-  return Math.abs(px.gray[i] - bg[0]);
-}
-
-// The background inside `rect`, measured from a ring just inside its boundary.
-// Returns null when that ring is not a plausible background, which is both the
-// no-background guard for the whole frame AND the stop condition for the peel.
-//
-// A real background is duller than the thing sitting on it, so the ring's own
-// spread must be well under the rect's. The rect's spread is the 90th
-// PERCENTILE, not the median: an object covering less than half the pixels has
-// a median distance of zero, which would refuse every correctly-framed photo.
-function _acField(px, w, h, rect) {
-  const rw = rect.x1 - rect.x0, rh = rect.y1 - rect.y0;
-  if (!(rw > 16) || !(rh > 16)) return null;
-  const R = Math.max(2, Math.round(Math.min(rw, rh) * 0.02));
-  const isRing = (x, y) => x < rect.x0 + R || y < rect.y0 + R || x >= rect.x1 - R || y >= rect.y1 - R;
-  const c0 = [], c1 = [], c2 = [];
-  for (let y = rect.y0; y < rect.y1; y++) {
-    const o = y * w;
-    for (let x = rect.x0; x < rect.x1; x++) {
-      if (!isRing(x, y)) continue;
-      const i = o + x;
-      if (px.rgb) { const q = i * 3; c0.push(px.rgb[q]); c1.push(px.rgb[q + 1]); c2.push(px.rgb[q + 2]); }
-      else c0.push(px.gray[i]);
-    }
-  }
-  if (c0.length < 32) return null;
-  const bg = [ _acMedian(c0), px.rgb ? _acMedian(c1) : 0, px.rgb ? _acMedian(c2) : 0 ];
-
-  const rdev = [];
-  for (let y = rect.y0; y < rect.y1; y++) {
-    const o = y * w;
-    for (let x = rect.x0; x < rect.x1; x++) if (isRing(x, y)) rdev.push(_acDistTo(px, o + x, bg));
-  }
-  const mad = _acMedian(rdev);
-  // Tolerance floors differ because the scales differ: 18 luminance levels and
-  // 26 units of RGB distance are about the same amount of "not the background".
-  const tol = Math.max(px.rgb ? 26 : 18, mad * 3);
-
-  const all = [];
-  for (let y = rect.y0; y < rect.y1; y += 2) {
-    const o = y * w;
-    for (let x = rect.x0; x < rect.x1; x += 3) all.push(_acDistTo(px, o + x, bg));
-  }
-  all.sort(function (a, b) { return a - b; });
-  const spread = all.length ? all[Math.floor(all.length * 0.90)] : 0;
-  if (!(mad < (px.rgb ? 55 : 40)) || !(spread > 0 && mad <= spread * 0.45)) return null;
-  return { bg: bg, mad: mad, tol: tol, R: R, spread: spread };
-}
-
-// Span = outermost indices reaching 25% of the profile's own peak. RELATIVE, so
-// an object filling half the rect is found as readily as one filling all of it.
-// 0.25 rather than 0.35 because the outermost rows of a cover differ from the
-// background by less than its middle does, and a short span CLIPS the edge -
-// the one failure worse than no crop at all.
-function _acSpan(prof, n) {
-  let mx = 0;
-  for (let i = 0; i < n; i++) if (prof[i] > mx) mx = prof[i];
-  if (mx < 0.15) return null;
-  const thr = mx * 0.25;
-  let a = -1, b = -1;
-  for (let i = 0; i < n; i++) if (prof[i] >= thr) { a = i; break; }
-  for (let i = n - 1; i >= 0; i--) if (prof[i] >= thr) { b = i; break; }
-  return (a >= 0 && b > a) ? { a: a, b: b, mx: mx } : null;
-}
-
-// dir: -1 for a LEFT/TOP edge, +1 for a RIGHT/BOTTOM edge. The snap may only
-// move an edge OUTWARD. An unrestricted snap clipped the book by up to 8% of
-// its width on 40 composited covers - it kept catching the cover's own border
-// rule just inside the true edge. Outward-only makes that impossible and costs
-// only a slightly looser box when the mask was already right.
-function _acSnap(g, n, at, extent, dir) {
-  const win = Math.max(1, Math.round(extent * 0.12));
-  const lo = Math.max(1, at - win), hi = Math.min(n - 2, at + win);
-  // bv starts at the MASK's own answer and the comparison is strict, so a flat
-  // window leaves the edge where the mask put it rather than dragging it a
-  // whole window inward to the first tied index.
-  let bi = at, bv = g[Math.max(0, Math.min(n - 1, at))], sum = 0, cnt = 0;
-  for (let i = lo; i <= hi; i++) { if (g[i] > bv) { bv = g[i]; bi = i; } sum += g[i]; cnt++; }
-  const mean = cnt ? sum / cnt : 0;
-  const prom = mean > 0 ? Math.min(1, (bv / mean - 1) / 2) : 0;
-  return { at: dir < 0 ? Math.min(bi, at) : Math.max(bi, at), prom: prom };
-}
-
-// One object inside `rect`, in ABSOLUTE pixel coordinates, or null.
-function _acFindBox(px, w, h, rect, f) {
-  const rw = rect.x1 - rect.x0, rh = rect.y1 - rect.y0;
-  const dist = new Float32Array(rw * rh);
-  const col = new Float64Array(rw), row = new Float64Array(rh);
-  for (let y = 0; y < rh; y++) {
-    const o = (y + rect.y0) * w + rect.x0, q = y * rw;
-    for (let x = 0; x < rw; x++) {
-      const d = _acDistTo(px, o + x, f.bg);
-      dist[q + x] = d;
-      if (d > f.tol) { col[x]++; row[y]++; }
-    }
-  }
-  for (let x = 0; x < rw; x++) col[x] /= rh;
-  for (let y = 0; y < rh; y++) row[y] /= rw;
-  const cs = _acSpan(col, rw), rs = _acSpan(row, rh);
-  if (!cs || !rs) return null;
-
-  const gx = new Float64Array(rw), gy = new Float64Array(rh);
-  for (let y = 1; y < rh - 1; y++) {
-    const q = y * rw;
-    for (let x = 1; x < rw - 1; x++) {
-      gx[x] += Math.abs(dist[q + x + 1] - dist[q + x - 1]);
-      gy[y] += Math.abs(dist[q + rw + x] - dist[q - rw + x]);
-    }
-  }
-  const bw = cs.b - cs.a, bh = rs.b - rs.a;
-  const sL = _acSnap(gx, rw, cs.a, bw, -1), sR = _acSnap(gx, rw, cs.b, bw, +1);
-  const sT = _acSnap(gy, rh, rs.a, bh, -1), sB = _acSnap(gy, rh, rs.b, bh, +1);
-  const L = Math.min(sL.at, sR.at), Rr = Math.max(sL.at, sR.at);
-  const T = Math.min(sT.at, sB.at), B = Math.max(sT.at, sB.at);
-  const conf = Math.max(0, Math.min(1,
-    0.45 * Math.min(1, cs.mx / 0.6) +
-    0.45 * ((sL.prom + sR.prom + sT.prom + sB.prom) / 4) +
-    0.10
-  ));
-  return { x0: rect.x0 + L, y0: rect.y0 + T, x1: rect.x0 + Rr, y1: rect.y0 + B, conf: conf };
-}
-
-// gray: Uint8ClampedArray|Array of length >= w*h, 0-255 luminance.
-// rgb:  OPTIONAL Uint8ClampedArray of length >= w*h*3. Supplying it is what
-//       makes a cutting mat separable from a cover.
-// Returns { ok, left, top, right, bottom, confidence, method } where the four
-// bounds are fractions of w/h in [0,1] and describe the BOOK, unpadded.
+// rgb:  OPTIONAL, w*h*3 bytes; without it the gray plane is used for all three.
+// Returns { ok, left, top, right, bottom, confidence, method, skew }: bounds as
+// fractions of w/h describing the BOOK, unpadded; skew in degrees (principal
+// axis, see autocropAngle for the sign).
 function autocropDetect(gray, w, h, rgb) {
-  const fail = { ok: false, left: 0, top: 0, right: 1, bottom: 1, confidence: 0, method: "none" };
-  if (!gray || !(w > 16) || !(h > 16) || gray.length < w * h) return fail;
-  const px = { gray: gray, rgb: (rgb && rgb.length >= w * h * 3) ? rgb : null };
+  const fail = { ok: false, left: 0, top: 0, right: 1, bottom: 1, confidence: 0, method: "none", skew: 0 };
+  if (!(w >= 16) || !(h >= 16)) return fail;
+  const n = w * h;
+  let src = (rgb && rgb.length >= n * 3) ? rgb : null;
+  if (!src) {
+    if (!gray || gray.length < n) return fail;
+    src = new Uint8ClampedArray(n * 3);
+    for (let i = 0; i < n; i++) { src[i * 3] = gray[i]; src[i * 3 + 1] = gray[i]; src[i * 3 + 2] = gray[i]; }
+  }
+  const ch = _acBlurPlanes(src, w, h);
+  const step = (i, j) => {
+    const a = ch[0][i] - ch[0][j], b = ch[1][i] - ch[1][j], c = ch[2][i] - ch[2][j];
+    return Math.sqrt(a * a + b * b + c * c);
+  };
+  const label = new Int8Array(n).fill(-1);   // -1 = not yet a background layer
+  const queue = new Int32Array(n);
 
-  let rect = { x0: 0, y0: 0, x1: w, y1: h };
-  let best = null, depth = 0, hadField = false;
-  for (let lvl = 0; lvl <= AUTOCROP_PEEL_MAX; lvl++) {
-    const f = _acField(px, w, h, rect);
-    if (!f) break;
-    hadField = true;
-    const box = _acFindBox(px, w, h, rect, f);
-    if (!box) break;
-    if (best) {
-      const aPrev = (best.x1 - best.x0) * (best.y1 - best.y0);
-      const aNow = (box.x1 - box.x0) * (box.y1 - box.y0);
-      if (!(aNow > 0) || !(aNow <= aPrev * AUTOCROP_PEEL_SHRINK)) break;  // same object twice
+  // Flood one layer from `seeds`, inside `allowed`. Level 0 (the frame) moves
+  // by neighbour steps only; deeper layers may also join anything close to
+  // their rim colour, which is how a flood crosses a mat's grid lines.
+  function flood(seeds, lvl, allowed) {
+    const ok = [];
+    for (const s of seeds) if (label[s] === -1 && allowed[s]) ok.push(s);
+    if (!ok.length) return;
+    const ref = [0, 1, 2].map(c => { const a = ok.map(s => ch[c][s]).sort((x, y) => x - y); return a[a.length >> 1]; });
+    const near = j => Math.hypot(ch[0][j] - ref[0], ch[1][j] - ref[1], ch[2][j] - ref[2]) < AC_LAYER_TOL;
+    let qh = 0, qt = 0;
+    for (const s of ok) {
+      if (lvl === 0 || Math.hypot(ch[0][s] - ref[0], ch[1][s] - ref[1], ch[2][s] - ref[2]) < AC_LAYER_TOL * 1.5) { label[s] = lvl; queue[qt++] = s; }
     }
-    best = box; depth = lvl;
-    const inset = Math.max(2, Math.round(Math.min(box.x1 - box.x0, box.y1 - box.y0) * 0.02));
-    rect = { x0: box.x0 + inset, y0: box.y0 + inset, x1: box.x1 - inset, y1: box.y1 - inset };
-    if (rect.x1 - rect.x0 < 24 || rect.y1 - rect.y0 < 24) break;
-  }
-  if (!hadField) {
-    // The border ring IS the thing we would be cropping - an already-cropped
-    // photo, or one shot tight. There is no background to crop back to and the
-    // honest answer is no suggestion. Four of ten real photos used to fail by
-    // returning a logo box here, at confidence 0.98.
-    return { ok: false, left: 0, top: 0, right: 1, bottom: 1, confidence: 0, method: "no-background" };
-  }
-  if (!best) return fail;
-
-  const L = best.x0, Rr = best.x1, T = best.y0, B = best.y1;
-
-  // Plausibility. A box that fills the frame means the book runs off it (or the
-  // background matched the cover); a sliver means a shadow was caught.
-  const fw = (Rr - L) / w, fh = (B - T) / h;
-  const ar = (Rr - L) / Math.max(1, B - T);
-  if (!(fw > 0.20 && fw < 0.98 && fh > 0.20 && fh < 0.98 && ar > 0.25 && ar < 3.0)) return fail;
-
-  // There must be room to pad on all four sides. If an edge is already at the
-  // frame boundary the book runs off it, /api/assess will gate the book at
-  // CROP_FAILURE whatever we do here, and trimming the other three sides only
-  // makes the gate harder to understand.
-  const mx4 = Math.max(2, Math.round(Math.min(w, h) * 0.015));
-  if (L < mx4 || T < mx4 || Rr > w - 1 - mx4 || B > h - 1 - mx4) {
-    return { ok: false, left: 0, top: 0, right: 1, bottom: 1, confidence: 0, method: "runs-off-frame" };
+    while (qh < qt) {
+      const i = queue[qh++], x = i % w, y = (i - x) / w;
+      const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+      for (const j of nb) {
+        if (j < 0 || label[j] !== -1 || !allowed[j]) continue;
+        // near-the-layer-colour still needs a modest step: a dark cover on a
+        // dark mat is CLOSE in colour but sits behind a real edge
+        const st = step(i, j);
+        if (st < AC_STEP || (lvl > 0 && st < AC_STEP * 2.5 && near(j))) { label[j] = lvl; queue[qt++] = j; }
+      }
+    }
   }
 
+  const all = new Uint8Array(n).fill(1);
+  const border = [];
+  for (let x = 0; x < w; x++) border.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) border.push(y * w, y * w + w - 1);
+  flood(border, 0, all);
+
+  let m0 = new Uint8Array(n);
+  for (let i = 0; i < n; i++) m0[i] = label[i] === -1 ? 1 : 0;
+  // A real background is at least the margin round the book. If the frame
+  // flood barely got off the border there is no background to crop back to -
+  // an already-cropped photo, or a busy surface - and the answer is nothing.
+  let flooded = 0;
+  for (let i = 0; i < n; i++) if (label[i] === 0) flooded++;
+  if (flooded < 0.10 * n) return { ...fail, method: "no-background" };
+  m0 = _acOpen(m0, w, h, 2);
+  let cur = _acCentralBlob(m0, w, h, queue);
+  if (!cur) return { ...fail, method: "no-background" };
+  let shape = _acShape(cur, w);
+  let depth = 0;
+
+  // The blur smears every edge over ~AC_RIM px, so an object's outermost band
+  // is a mix of it and what surrounds it. The rim band is given to the layer
+  // outright and its colour is read just INSIDE it, where the layer is itself.
+  const AC_RIM = 6;
+  const peelLog = [];
+  for (let lvl = 1; lvl <= AC_MAX_PEEL; lvl++) {
+    const core = _acErode(cur.mask, w, h, AC_RIM);
+    const saved = label.slice();
+    const seeds = [];
+    for (let i = 0; i < n; i++) {
+      if (!cur.mask[i]) continue;
+      if (!core[i]) { label[i] = lvl; continue; }
+      const x = i % w;
+      if (!core[i - 1] || !core[i + 1] || !core[i - w] || !core[i + w] || x === 0 || x === w - 1) seeds.push(i);
+    }
+    flood(seeds, lvl, cur.mask);
+    let mi = new Uint8Array(n);
+    for (let i = 0; i < n; i++) mi[i] = (cur.mask[i] && label[i] === -1) ? 1 : 0;
+    mi = _acOpen(mi, w, h, 2);
+    const inner = _acCentralBlob(mi, w, h, queue);
+    let accept = false, sh = null, tex = 0;
+    if (inner) {
+      sh = _acShape(inner, w);
+      const frac = sh.area / Math.max(1, shape.area);
+      // inset beyond the rim band, which is the layer's by assignment and
+      // would otherwise make every inner object look inset on all four sides
+      const ins = AC_RIM + Math.max(3, Math.round(0.02 * Math.min(w, h)));
+      const sidesIn = (inner.x0 - cur.x0 >= ins) + (inner.y0 - cur.y0 >= ins) + (cur.x1 - inner.x1 >= ins) + (cur.y1 - inner.y1 >= ins);
+      // the peeled layer must be a plain SURFACE (a mat, a sheet of paper),
+      // not printed matter: mean colour step inside it, on the blurred planes
+      let tsum = 0, tcnt = 0;
+      for (let i = 0; i < n - 1; i++) {
+        if (label[i] !== lvl || label[i + 1] !== lvl || !core[i] || !core[i + 1] || (i % w) === w - 1) continue;
+        tsum += step(i, i + 1); tcnt++;
+      }
+      tex = tcnt ? tsum / tcnt : 99;
+      // An outer object that runs off the frame is either a mat larger than
+      // the shot (fine) or an open book running off it (the "layer" is the
+      // facing page). Only a very plain layer is trusted then.
+      const touches = cur.x0 <= 0 || cur.y0 <= 0 || cur.x1 >= w - 1 || cur.y1 >= h - 1;
+      accept = frac > 0.25 && frac < 0.92 && sh.fill > 0.76 && sidesIn >= 3 && tex < (touches ? AC_PLAIN_OFF : AC_PLAIN);
+    }
+    peelLog.push((inner ? 'f' + (sh.area / Math.max(1, shape.area)).toFixed(2) + ' t' + tex.toFixed(2) : 'none') + (accept ? '+' : '-'));
+    if (!accept) { label.set(saved); break; }
+    cur = inner; shape = sh; depth = lvl;
+  }
+
+  // Touching the frame means the book runs off it: /api/assess gates that at
+  // CROP_FAILURE whatever we do, so say nothing rather than trim three sides.
+  const edge = Math.max(1, Math.round(0.005 * Math.min(w, h)));
+  if (cur.x0 <= edge || cur.y0 <= edge || cur.x1 >= w - 1 - edge || cur.y1 >= h - 1 - edge) {
+    return { ...fail, method: "runs-off-frame [" + peelLog.join(" ") + "]", confidence: shape.fill };
+  }
+  const fw = (cur.x1 - cur.x0 + 1) / w, fh = (cur.y1 - cur.y0 + 1) / h;
+  if (!(fw > 0.15 && fh > 0.15)) return { ...fail, method: "too-small", confidence: shape.fill };
   return {
-    ok: best.conf >= AUTOCROP_MIN_CONF,
-    left: L / w, top: T / h, right: Rr / w, bottom: B / h,
-    confidence: best.conf,
-    method: (px.rgb ? "colour" : "mask") + "+gradient" + (depth ? "+peel" + depth : "")
+    ok: shape.fill >= AUTOCROP_MIN_CONF,
+    left: cur.x0 / w, top: cur.y0 / h, right: (cur.x1 + 1) / w, bottom: (cur.y1 + 1) / h,
+    confidence: +shape.fill.toFixed(3),
+    method: (shape.fill >= AUTOCROP_MIN_CONF ? "layers" + (depth ? "+peel" + depth : "") : "not-rectangular") + " [" + peelLog.join(" ") + "]",
+    skew: +shape.skew.toFixed(2)
   };
 }
 
 // ── SKEW ───────────────────────────────────────────────────────────────────
-// v6.59, Matt's ask: "Users will sometimes take the photos crooked... It would
-// be good if the deterministic tool could recognize the rotation and adjust it
-// so that the book in the image is parallel with the XY-oriented cropper
-// handles."
-//
-// Estimated from the BOOK'S OWN LEFT AND RIGHT EDGES, not from a global
-// gradient: for each row across the middle of the book, find the first and
-// last not-background pixel, then least-squares fit a line to each. A comic's
-// long edges are the two longest straight lines in the frame by a wide margin,
-// which is what makes this reliable where a Hough transform would be overkill.
-//
-// BOTH EDGES MUST AGREE. They are parallel on a real book, so two independent
-// fits landing within AGREE_DEG of each other is strong evidence; disagreement
-// means something other than a book edge was traced (a mat rule, a shadow)
-// and the honest answer is no rotation. Returning 0 costs the user one manual
-// nudge; returning a wrong angle rotates their photo for them.
-const AUTOCROP_MAX_SKEW   = 12;    // beyond this it is not skew, it is a different shot
-const AUTOCROP_MIN_SKEW   = 0.4;   // below this, rotating is visual noise
-const AUTOCROP_SKEW_AGREE = 1.8;   // degrees the two edges may differ by
+// v6.59, Matt's ask: rotate a crooked photo so the book is square to the
+// cropper. v6.85: read from the detected object's principal axis instead of
+// fitting its left and right edges. Only trusted when the object is a clean
+// rectangle (a rotated book that fills its own rotated box), and only within
+// MIN..MAX - below MIN it is noise, above MAX it is a different shot.
+const AUTOCROP_MAX_SKEW   = 12;
+const AUTOCROP_MIN_SKEW   = 0.4;
+const AUTOCROP_SKEW_FILL  = 0.85;  // rectangularity needed before rotating anything
 
-function _acFitSlope(pts) {
-  // least squares of x against y (x = m*y + c); m is run-per-rise, which is
-  // what we want because the edges are near-vertical and a y-against-x fit
-  // would blow up.
-  const n = pts.length;
-  if (n < 12) return null;
-  let sy = 0, sx = 0, syy = 0, sxy = 0;
-  for (const p of pts) { sy += p.y; sx += p.x; syy += p.y * p.y; sxy += p.x * p.y; }
-  const den = n * syy - sy * sy;
-  if (Math.abs(den) < 1e-6) return null;
-  return (n * sxy - sy * sx) / den;
-}
-
-// gray/w/h as autocropDetect takes them; box is its UNPADDED result.
 // Returns degrees to rotate the image by to bring the book upright
-// (positive = clockwise), or 0.
-function autocropAngle(gray, w, h, box, rgb) {
-  if (!box || !box.ok) return 0;
-  const x0 = Math.round(box.left * w), x1 = Math.round(box.right * w);
-  const y0 = Math.round(box.top * h), y1 = Math.round(box.bottom * h);
-  const bh = y1 - y0;
-  if (!(bh > 40) || !(x1 - x0 > 20)) return 0;
-
-  // Middle 70% of the book's height only. The corners are where a rounded or
-  // chipped edge lies, and they would drag the fit.
-  const from = y0 + Math.round(bh * 0.15), to = y1 - Math.round(bh * 0.15);
-  // v6.63: the background is the surface the BOOK sits on, taken from a band
-  // just OUTSIDE the box - not from the frame border. On a cutting mat those
-  // are two different surfaces, and reading the frame border meant the first
-  // "not background" pixel scanning inward was the mat's edge, so both fits
-  // traced the mat and the skew came back as the mat's skew.
-  const px = { gray: gray, rgb: (rgb && rgb.length >= w * h * 3) ? rgb : null };
-  const band = Math.max(3, Math.round((x1 - x0) * 0.04));
-  const c0 = [], c1 = [], c2 = [];
-  for (let y = Math.max(0, y0 - band); y < Math.min(h, y1 + band); y++) {
-    const o = y * w;
-    for (let x = Math.max(0, x0 - band); x < Math.min(w, x1 + band); x++) {
-      if (x >= x0 && x < x1 && y >= y0 && y < y1) continue;   // inside the book
-      const i = o + x;
-      if (px.rgb) { const q = i * 3; c0.push(px.rgb[q]); c1.push(px.rgb[q + 1]); c2.push(px.rgb[q + 2]); }
-      else c0.push(gray[i]);
-    }
-  }
-  if (c0.length < 32) return 0;
-  const bg = [ _acMedian(c0), px.rgb ? _acMedian(c1) : 0, px.rgb ? _acMedian(c2) : 0 ];
-  const dev = [];
-  for (let k = 0; k < c0.length; k++) dev.push(px.rgb ? Math.hypot(c0[k] - bg[0], c1[k] - bg[1], c2[k] - bg[2]) : Math.abs(c0[k] - bg[0]));
-  const tol = Math.max(px.rgb ? 26 : 18, _acMedian(dev) * 3);
-
-  const L = [], Rr = [];
-  const pad = Math.max(2, Math.round((x1 - x0) * 0.25));
-  for (let y = from; y < to; y++) {
-    const o = y * w;
-    let lx = -1, rx = -1;
-    for (let x = Math.max(0, x0 - pad); x < Math.min(w, x1 + pad); x++) {
-      if (_acDistTo(px, o + x, bg) > tol) { lx = x; break; }
-    }
-    for (let x = Math.min(w - 1, x1 + pad); x >= Math.max(0, x0 - pad); x--) {
-      if (_acDistTo(px, o + x, bg) > tol) { rx = x; break; }
-    }
-    if (lx >= 0) L.push({ x: lx, y });
-    if (rx >= 0) Rr.push({ x: rx, y });
-  }
-  const ml = _acFitSlope(L), mr = _acFitSlope(Rr);
-  if (ml == null || mr == null) return 0;
-  const al = Math.atan(ml) * 180 / Math.PI;
-  const ar = Math.atan(mr) * 180 / Math.PI;
-  if (Math.abs(al - ar) > AUTOCROP_SKEW_AGREE) {
-    console.log('[autocrop] edges disagree on skew (' + al.toFixed(1) + ' vs ' + ar.toFixed(1) + ') - not rotating');
-    return 0;
-  }
-  const avg = (al + ar) / 2;
-  if (Math.abs(avg) < AUTOCROP_MIN_SKEW || Math.abs(avg) > AUTOCROP_MAX_SKEW) return 0;
-  // x = m*y + c with m>0 means the edge leans right going down, i.e. the book
-  // is rotated anticlockwise, so it must be rotated CLOCKWISE to correct.
-  return +avg.toFixed(2);
+// (positive = clockwise, as Cropper.rotate takes it), or 0.
+function autocropAngle(gray, w, h, box) {
+  if (!box || !box.ok || !(box.confidence >= AUTOCROP_SKEW_FILL)) return 0;
+  const a = -(box.skew || 0);
+  if (Math.abs(a) < AUTOCROP_MIN_SKEW || Math.abs(a) > AUTOCROP_MAX_SKEW) return 0;
+  return +a.toFixed(2);
 }
 
-// Grow a normalised box outward by padFrac of its own WIDTH on all four
-// sides, clamped to the image. Equal absolute pad per side - width is the
-// dimension whose physical size is known, so it sets the scale.
+// Grow a normalised box outward by padFrac of the book's SHORT side on all
+// four sides, clamped to the image. The short side of a single cover is its
+// width, the dimension whose physical size is known; for an open spread it is
+// the height, which only makes the margin more generous.
 function autocropPad(box, imgW, imgH, padFrac) {
   const f = (typeof padFrac === "number") ? padFrac : AUTOCROP_PAD_FRAC;
-  const pxW = (box.right - box.left) * imgW * f;          // pad in px
-  const dx = pxW / imgW, dy = pxW / imgH;                 // same px, each axis
+  const short = Math.min((box.right - box.left) * imgW, (box.bottom - box.top) * imgH);
+  const px = short * f;
+  const dx = px / imgW, dy = px / imgH;
   return {
     left:   Math.max(0, box.left   - dx),
     top:    Math.max(0, box.top    - dy),
@@ -18076,7 +18209,7 @@ function autocropFromImage(img) {
 
     const angle = autocropAngle(flat.gray, flat.w, flat.h, first, flat.rgb);
     if (!angle) {
-      console.log("[autocrop] conf " + first.confidence.toFixed(2) + ", no skew");
+      console.log("[autocrop] conf " + first.confidence.toFixed(2) + ", no skew, " + first.method);
       return { box: autocropPad(first, flat.w, flat.h, AUTOCROP_PAD_FRAC), angle: 0 };
     }
 
@@ -18090,7 +18223,7 @@ function autocropFromImage(img) {
       console.log("[autocrop] skew " + angle + "deg found but the derotated frame did not detect (" + second.method + ") - not rotating");
       return { box: autocropPad(first, flat.w, flat.h, AUTOCROP_PAD_FRAC), angle: 0 };
     }
-    console.log("[autocrop] conf " + second.confidence.toFixed(2) + ", skew " + angle + "deg");
+    console.log("[autocrop] conf " + second.confidence.toFixed(2) + ", skew " + angle + "deg, " + second.method);
     return { box: autocropPad(second, rot.w, rot.h, AUTOCROP_PAD_FRAC), angle: angle };
   } catch (e) {
     console.warn("[autocrop] unavailable:", e);
@@ -19758,6 +19891,7 @@ async function submitFullAssessment() {
         // on the ladder, but this is the write site and the guard belongs at
         // write sites rather than at the paths we happen to have checked.
         formData.predictedGrade = _snapPgToLadder(_fullGrade, "full-result");
+        formData.proseGrade = "";   // v6.84: fresh Full write-up
         formData.assessedCGCGrade = formData.predictedGrade;
         // Full is the last pass; there is no deeper tier to promise. Clear the
         // "(+)" so a 9.6(+) that a Full confirmed does not keep implying more.
@@ -20029,64 +20163,77 @@ function _pgWorst(a, b) {
   return r[nb] > r[na] ? nb : na;
 }
 async function _analyzePhotoQuality(src) {
+  // v6.84, Matt: the on-device check was C on good photos the real Photograder
+  // grades A, and white backgrounds read as glare. See below.
   return new Promise(resolve => {
     const img = new Image();
     img.onload = () => {
       try {
-        const N = 256;
+        const N = 320;
         const scale = Math.min(1, N / Math.max(img.width, img.height));
-        const w = Math.max(2, Math.round(img.width * scale));
-        const h = Math.max(2, Math.round(img.height * scale));
+        const w = Math.max(3, Math.round(img.width * scale));
+        const h = Math.max(3, Math.round(img.height * scale));
         const c = document.createElement("canvas");
-        c.width = w;
-        c.height = h;
+        c.width = w; c.height = h;
         const ctx = c.getContext("2d", { willReadFrequently: true });
         ctx.drawImage(img, 0, 0, w, h);
         const data = ctx.getImageData(0, 0, w, h).data;
         const n = w * h;
         const gray = new Float32Array(n);
-        for (let i = 0; i < n; i++) {
-          gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+        for (let i = 0; i < n; i++) gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+        // BACKGROUND = near-white or near-black pixels CONNECTED TO THE FRAME
+        // EDGE. A white desk or a black mat runs off the edge of the photo;
+        // glare on a cover and a crushed shadow inside the book do not. The
+        // old test counted every blown pixel in the middle 80% of the frame,
+        // so a book on white paper read as glare (C) on photos the server
+        // Photograder grades A.
+        const bg = new Uint8Array(n);
+        const stack = [];
+        const isBgTone = v => v >= 232 || v <= 22;
+        const seed = i => { if (!bg[i] && isBgTone(gray[i])) { bg[i] = 1; stack.push(i); } };
+        for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
+        for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
+        while (stack.length) {
+          const i = stack.pop(), x = i % w, y = (i - x) / w;
+          const t = gray[i] >= 232;   // stay in the same tone: white fill does not leak into black
+          const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+          for (const j of nb) {
+            if (j < 0 || bg[j]) continue;
+            const v = gray[j];
+            if (t ? v >= 232 : v <= 22) { bg[j] = 1; stack.push(j); }
+          }
         }
-        // S22: analyze only the CENTRAL region. The comic usually fills the middle
-        // of the frame; a bright white surface behind it (common on desk shots)
-        // otherwise reads as blown glare (false "C" lighting) and its detail-free
-        // expanse drags the focus variance down. Insetting ~10% each side keeps
-        // the background from dominating.
-        const mx = Math.max(1, Math.round(w * 0.10)), my = Math.max(1, Math.round(h * 0.10));
-        const x0 = mx, x1 = w - mx, y0 = my, y1 = h - my;
         let blown = 0, dark = 0, region = 0;
-        for (let yy = y0; yy < y1; yy++) {
-          for (let xx = x0; xx < x1; xx++) {
-            const y = gray[yy * w + xx];
-            region++;
-            if (y >= 250) blown++;
-            if (y <= 10) dark++;
-          }
+        for (let i = 0; i < n; i++) {
+          if (bg[i]) continue;
+          region++;
+          if (gray[i] >= 250) blown++;
+          if (gray[i] <= 10) dark++;
         }
-        // Laplacian variance (Welford) for focus — central region only.
+        // Background filled (nearly) the whole frame: nothing to judge.
+        if (region < n * 0.15) { resolve(null); return; }
+        // Focus: Laplacian variance over the BOOK only - a flat background
+        // contributes nothing but dilution.
         let mean = 0, m2 = 0, cnt = 0;
-        for (let yy = Math.max(1, y0); yy < Math.min(h - 1, y1); yy++) {
-          for (let xx = Math.max(1, x0); xx < Math.min(w - 1, x1); xx++) {
-            const idx = yy * w + xx;
-            const lap = 4 * gray[idx] - gray[idx - 1] - gray[idx + 1] - gray[idx - w] - gray[idx + w];
-            cnt++;
-            const d = lap - mean;
-            mean += d / cnt;
-            m2 += d * (lap - mean);
-          }
+        for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+          const idx = y * w + x;
+          if (bg[idx]) continue;
+          const lap = 4 * gray[idx] - gray[idx - 1] - gray[idx + 1] - gray[idx - w] - gray[idx + w];
+          cnt++; const d = lap - mean; mean += d / cnt; m2 += d * (lap - mean);
         }
         const lapVar = cnt > 1 ? m2 / (cnt - 1) : 0;
-        const _den = region || n;
-        const blownFrac = blown / _den, darkFrac = dark / _den;
-        // S22 (#4): loosened so good captures reliably hit A and B is actually
-        // reachable (was 120/45, which left most real photos in an A-or-C split and
-        // tripped C on glossy-cover glare). Still a heuristic — fine-tune to samples.
-        const focus = lapVar >= 70 ? "A" : lapVar >= 25 ? "B" : "C";
-        const lighting = (blownFrac >= 0.12 || darkFrac >= 0.40) ? "C"
-          : (blownFrac >= 0.05 || darkFrac >= 0.22) ? "B" : "A";
+        const blownFrac = blown / region, darkFrac = dark / region;
+        // v6.84: thresholds loosened again (was 70/25 for focus, 0.12/0.05 blown
+        // for lighting, measured over the middle 80% INCLUDING background).
+        // Checked on Matt's 23 real captures (all A/A) and on synthetic white
+        // and black surrounds, blurs and a glare blob: background no longer
+        // reads as glare, a 6px blur still drops focus to B, and the glare blob
+        // still drops lighting to B.
+        const focus = lapVar >= 50 ? "A" : lapVar >= 18 ? "B" : "C";
+        const lighting = (blownFrac >= 0.15 || darkFrac >= 0.45) ? "C"
+          : (blownFrac >= 0.06 || darkFrac >= 0.25) ? "B" : "A";
         resolve({ focus, lighting });
-      } catch (e) { resolve(null); } // tainted (cross-origin) or decode fail → no local grade
+      } catch (e) { resolve(null); }
     };
     img.onerror = () => resolve(null);
     img.src = src;

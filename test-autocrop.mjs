@@ -136,6 +136,39 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   ok('the same book with margin is accepted', roomy.ok, JSON.stringify(roomy));
 }
 
+// ── 5c. v6.85: LAYERS - table, mat, book ──────────────────────────────────
+// What broke every earlier detector on Matt's real desk photos. The mat is a
+// second background; the book is inside it.
+{
+  const W = 300, H = 400, n = W * H;
+  const g = new Uint8ClampedArray(n);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const inMat = x >= 20 && x < 280 && y >= 30 && y < 370;
+    const inBook = x >= 70 && x < 230 && y >= 80 && y < 320;
+    // a gradual light falloff across the table, a mat with grid lines, a book
+    g[y * W + x] = inBook ? 200 : inMat ? (((x - 20) % 25 === 0 || (y - 30) % 25 === 0) ? 120 : 90) : 160 - Math.round(y / 10);
+  }
+  const b = autocropDetect(g, W, H);
+  ok('a book on a cutting mat on a table: the BOOK is found, not the mat', b.ok &&
+    near(b.left * W, 70, 4) && near(b.right * W, 230, 4) && near(b.top * H, 80, 4) && near(b.bottom * H, 320, 4),
+    JSON.stringify(b));
+  ok('and it says it peeled a layer', /peel/.test(b.method), b.method);
+
+  // A white-bordered cover on a white table: the border touches ONE side of
+  // the art. It must not be peeled off as if it were a mat.
+  const g2 = new Uint8ClampedArray(n);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const inBook = x >= 60 && x < 240 && y >= 60 && y < 340;
+    const inArt = x >= 85 && x < 240 && y >= 60 && y < 340;
+    // a real book casts a thin shadow at its edge; that is the step the flood stops at
+    const rim = inBook && (x < 62 || x >= 238 || y < 62 || y >= 338);
+    g2[y * W + x] = inArt ? 70 : rim ? 175 : inBook ? 250 : 238;
+  }
+  const b2 = autocropDetect(g2, W, H);
+  ok('a white cover margin on one side is not peeled away', b2.ok && near(b2.left * W, 60, 5),
+    'a background layer surrounds what sits on it - got ' + JSON.stringify(b2));
+}
+
 // ── 6. the pad ────────────────────────────────────────────────────────────
 {
   const box = { left: 0.3, top: 0.3, right: 0.7, bottom: 0.8 };
@@ -147,8 +180,8 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   ok('the pad is the same number of PIXELS on both axes', near(padPxX, padPxY, 0.51),
     'equal absolute margin, not equal fraction — got ' + padPxX.toFixed(2) + ' vs ' + padPxY.toFixed(2));
   const bookPxW = (box.right - box.left) * W;
-  ok('the pad is ~1cm against a 6.625in book',
-    near(padPxX / bookPxW, 1.0 / 16.83, 0.002),
+  ok('the pad is ~1.5cm against a 6.625in book (v6.85, was 1cm)',
+    near(padPxX / bookPxW, 1.5 / 16.83, 0.002),
     'got ' + (padPxX / bookPxW * 16.83).toFixed(2) + 'cm');
   const edge = autocropPad({ left: 0.01, top: 0.01, right: 0.99, bottom: 0.99 }, W, H, AUTOCROP_PAD_FRAC);
   ok('the pad clamps to the image', edge.left === 0 && edge.top === 0 && edge.right === 1 && edge.bottom === 1,
@@ -190,9 +223,11 @@ ok('rotation is applied before any box is set',
   html.indexOf('_cropperInstance.rotate(_cropAutoBox.angle)') <
   html.indexOf('_cropperInstance.setCropBoxData({\n                  left:   _cc.left + _b.left')
   || /rotate\(_cropAutoBox\.angle\)/.test(html));
-ok('the skew estimator requires BOTH edges to agree',
-  /AUTOCROP_SKEW_AGREE/.test(html) && /edges disagree on skew/.test(html),
-  'two parallel fits agreeing is the evidence; one fit alone could be a mat rule or a shadow');
+// v6.85: skew comes from the object's principal axis, and is only trusted on
+// a clean rectangle. A ragged blob's axis is not a book's edge.
+ok('skew is only trusted on a clean rectangle',
+  /AUTOCROP_SKEW_FILL\s*=\s*0\.85/.test(html) && /box\.confidence >= AUTOCROP_SKEW_FILL/.test(html),
+  'rotating a photo on a guess is worse than leaving it crooked');
 ok('skew is bounded', /AUTOCROP_MAX_SKEW\s*=\s*12/.test(html) && /AUTOCROP_MIN_SKEW\s*=\s*0\.4/.test(html));
 
 // ── v6.61: nothing may destroy pixels the user cannot get back ────────────

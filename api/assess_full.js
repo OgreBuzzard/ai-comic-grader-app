@@ -145,7 +145,8 @@ function isDeepListBook(title, issue) {
 // gate.
 // If the tier changes again it changes in BOTH files: index.html
 // isFullAssessmentEligible() and here.
-// Tier 4 = $100+. Was 6 ($500+), and 7 ($1000+) before that.
+// Tier 4 = $100+ (v6.32). Was 6 ($500+), and 7 ($1000+) before that.
+// 6.84 briefly set 6; 6.85 restored 4 (Matt had misremembered the setting).
 const FULL_MIN_FMV_TIER = 4;
 
 function isFullEligible({ title, issueNumber, fmvTier, rgGrade, predictedGrade }) {

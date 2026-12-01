@@ -33,7 +33,10 @@ const EBAY_SEARCH  = 'https://api.ebay.com/buy/browse/v1/item_summary/search';
 const SCOPE        = 'https://api.ebay.com/oauth/api_scope';
 
 const MIN_LISTINGS = 3;        // below this we say nothing
-const SEARCH_LIMIT = 50;
+const SEARCH_LIMIT = 200;      // v6.84: was 50. Browse's max; still ONE call.
+// ASM #64 at 5.0 came back too-few-in-band while #65-67 matched: a query like
+// "Amazing Spider-Man 64 CGC" fills the first 50 with #640, #164 and so on,
+// which titleHasIssue throws away. Four times the window, same quota cost.
 const CACHE_HOURS  = 24;
 
 // The CGC ladder, which is what a slab label can say. Band widening steps

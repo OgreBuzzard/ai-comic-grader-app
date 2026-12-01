@@ -55,6 +55,7 @@
 // jsPDF output preserves crisp QR codes and text at print resolution.
 let _singleMode = false;   // see openLabelViewer
 let _clearQueueCb = null;  // v6.77, see openLabelViewer
+let _askingPriceCb = null; // v6.84, see openLabelViewer
 const LABEL_FORMATS = {
   small: {
     name: 'small',
@@ -366,6 +367,11 @@ export function openLabelViewer(comic, allItems, opts) {
   // owns the queue (it lives on the items in Firestore), so it hands in the
   // function that clears it; the entry viewer passes nothing and shows nothing.
   _clearQueueCb = (!_singleMode && opts && typeof opts.onClearQueue === 'function') ? opts.onClearQueue : null;
+  // v6.84, Matt: the single-label viewer can EDIT the Asking Price, and the
+  // app saves it back to the book. Single mode only - a sheet is many books
+  // and one field cannot mean all of them. The app owns the save (Firestore),
+  // so it hands in the function, the same way it hands in onClearQueue.
+  _askingPriceCb = (_singleMode && opts && typeof opts.onAskingPrice === 'function') ? opts.onAskingPrice : null;
   if (!comic || !comic.roboGrade) return;
   if (!Array.isArray(allItems)) {
     console.warn('[label] openLabelViewer requires allItems array');
@@ -755,6 +761,17 @@ export function ensureStylesInjected() {
      the conditional Include Price toggle is shown. Right-aligned (the
      left half is empty) so it visually nests under the price tag toggle
      above it. Slightly dimmer background for visual hierarchy. */
+  .lvm-ask { display: flex; align-items: center; gap: 8px; }
+  .lvm-ask-box { position: relative; display: inline-block; }
+  .lvm-ask-dollar {
+    position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
+    color: #8a7a6a; font-size: 14px; pointer-events: none;
+  }
+  .lvm-ask-input {
+    width: 96px; height: 30px; box-sizing: border-box; padding: 0 8px 0 20px;
+    border: 1.5px solid #c8c0b4; border-radius: 8px; background: #fff; color: #1a1008;
+    font-size: 16px; font-family: inherit;
+  }
   .lvm-toggle-row-secondary {
     background: #ede9e0;
     padding-top: 6px;
@@ -3045,7 +3062,7 @@ function renderModal(modal, comic, allItems) {
       </div>
       ${showPriceToggle ? `
       <div class="lvm-toggle-row lvm-toggle-row-secondary">
-        <div></div>
+        ${(_askingPriceCb && opts.priceTag) ? `<label class="lvm-ask"><span class="lvm-toggle-label">Asking price</span><span class="lvm-ask-box"><span class="lvm-ask-dollar">$</span><input type="text" inputmode="decimal" class="lvm-ask-input" data-action="asking-price" value="${hasAskingPrice ? esc(String(comic.askingPrice)) : ''}" placeholder="0.00" autocomplete="off"></span></label>` : '<div></div>'}
         <div class="lvm-toggle" data-action="toggle-price" role="button" tabindex="0">
           <span class="lvm-toggle-label">Include asking price</span>
           <span class="${pricePillClass}"></span>
@@ -3116,6 +3133,30 @@ function renderModal(modal, comic, allItems) {
       const cur = readOptions();
       writeOptions({ ...cur, priceTag: !cur.priceTag });
       renderModal(modal, comic, allItems);
+    });
+  }
+  // v6.84: Asking Price field (single mode, price on). Commits on change -
+  // blur or Return - not per keystroke: a re-render takes focus away.
+  const askEl = modal.querySelector('[data-action="asking-price"]');
+  if (askEl) {
+    askEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); askEl.blur(); } });
+    askEl.addEventListener('change', async () => {
+      const raw = String(askEl.value || '').replace(/[$,\s]/g, '');
+      let val = null;
+      if (raw !== '') {
+        const n = parseFloat(raw);
+        if (!Number.isFinite(n) || n < 0) { askEl.value = (comic.askingPrice != null ? String(comic.askingPrice) : ''); return; }
+        val = Math.round(n * 100) / 100;
+      }
+      const prev = comic.askingPrice;
+      comic.askingPrice = val;
+      renderModal(modal, comic, allItems);
+      try { if (_askingPriceCb) await _askingPriceCb(val); }
+      catch (err) {
+        console.warn('[label] asking price save failed:', err);
+        comic.askingPrice = prev;
+        renderModal(modal, comic, allItems);
+      }
     });
   }
   // v5.91: thermal toggle. Unconditional in the DOM, so no guard needed.
