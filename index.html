@@ -2577,7 +2577,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.92";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.93";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2588,7 +2588,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.92");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.93");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -6388,6 +6388,8 @@ async function loadUserCredits() {
       window._lastShortBoxAt = data.lastShortBoxAt || data.lastPurchaseAt || null;
       // v6.79: Unlimited state (lib/unlimited.js writes it).
       window._unlimited = (data.unlimited && typeof data.unlimited === "object") ? data.unlimited : null;
+      window._unlimitedKnown = true;   // v6.93: the promo waits for this
+      setTimeout(_unlimitedPromoMaybe, 2500);
       window._unlimitedBlocked = data.unlimitedBlocked === true;
       if (typeof data.assessmentCredits === "number") {
         window._userCredits = data.assessmentCredits;
@@ -6609,6 +6611,28 @@ function _unlimitedStatus() {
 // "On" = bought and not finished: pending (waiting for the first grade) or running.
 function _unlimitedOn() {
   try { const s = _unlimitedStatus().status; return s === "pending" || s === "active"; } catch (e) { return false; }
+}
+// v6.93, Matt: ONE announcement of the Unlimited sale, at first use, until the
+// sale ends (midnight Pacific, 31 Dec 2026 = UNLIMITED_SALE_END). Once per
+// device. Never over the scan, the camera or another dialog, and never to
+// someone who already has Unlimited; if the moment is wrong it waits for the
+// next return to the list. Web from the push; native from 1.18.
+const _UNL_PROMO_KEY = "rg_unl_promo_2026";
+function _unlimitedPromoMaybe() {
+  try {
+    if (!UNLIMITED_BUY_ENABLED || !window._unlimitedKnown) return;
+    if (Date.now() >= UNLIMITED_SALE_END || !_unlimitedOnSale()) return;
+    if (localStorage.getItem(_UNL_PROMO_KEY)) return;
+    if (_unlimitedOn()) return;
+    if (view !== "list" || window._loadingState) return;
+    if (document.querySelector(".rg-scan-stage, #rg-branded-modal, #rg-batch-confirm-overlay, #rg-sig-overlay")) return;
+    const busy = ["app-confirm-overlay", "buy-credits-modal", "settings-overlay", "camera-modal", "cropper-modal", "lightbox"]
+      .some(id => { const e = document.getElementById(id); return e && getComputedStyle(e).display !== "none"; });
+    if (busy) return;
+    localStorage.setItem(_UNL_PROMO_KEY, new Date().toISOString());
+    _showBrandedModal("ATTENTION HUMAN",
+      "From now until the end of the year, Unlimited Grading for 15 days is available for $150. Tap Buy on the top of the screen to purchase.");
+  } catch (e) {}
 }
 function _unlimitedOnSale() {
   const n = Date.now();
@@ -6973,6 +6997,7 @@ function showList() {
   _rememberNow();
   refreshHeaderControls();
   renderList();
+  setTimeout(_unlimitedPromoMaybe, 800);
   requestAnimationFrame(() => {
     let landed = false;
     if (_lastDetailId) {
@@ -15946,7 +15971,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "6.92"),
+      appVersion: (window.RG_GRADING_VERSION || "6.93"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
