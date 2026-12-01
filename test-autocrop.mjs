@@ -149,8 +149,12 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
     g[y * W + x] = inBook ? 200 : inMat ? (((x - 20) % 25 === 0 || (y - 30) % 25 === 0) ? 120 : 90) : 160 - Math.round(y / 10);
   }
   const b = autocropDetect(g, W, H);
+  // v6.88: the box may grow OUTWARD to a nearby straight line (a mat grid
+  // line counts) - never inward. So: it contains the book and stays inside
+  // the mat.
   ok('a book on a cutting mat on a table: the BOOK is found, not the mat', b.ok &&
-    near(b.left * W, 70, 4) && near(b.right * W, 230, 4) && near(b.top * H, 80, 4) && near(b.bottom * H, 320, 4),
+    b.left * W <= 71 && b.right * W >= 229 && b.top * H <= 81 && b.bottom * H >= 319 &&
+    b.left * W > 22 && b.right * W < 278 && b.top * H > 32 && b.bottom * H < 368,
     JSON.stringify(b));
   ok('and it says it peeled a layer', /peel/.test(b.method), b.method);
 
@@ -167,6 +171,25 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   const b2 = autocropDetect(g2, W, H);
   ok('a white cover margin on one side is not peeled away', b2.ok && near(b2.left * W, 60, 5),
     'a background layer surrounds what sits on it - got ' + JSON.stringify(b2));
+}
+
+// ── 5d. v6.88: a light cover on a light board - the crop must not cut in ──
+// The flood leaks across a faint book edge into the cover's pale margin, so
+// the object found is the ART, smaller than the book. The outward edge search
+// must carry the box back out to the faint edge.
+{
+  const W = 300, H = 400, n = W * H;
+  const g = new Uint8ClampedArray(n);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const inBook = x >= 60 && x < 240 && y >= 50 && y < 350;
+    const inArt = x >= 80 && x < 220 && y >= 70 && y < 330;
+    const edgeLine = inBook && (x === 60 || x === 239 || y === 50 || y === 349);
+    g[y * W + x] = inArt ? 90 : edgeLine ? 222 : inBook ? 246 : 243;
+  }
+  const b = autocropDetect(g, W, H);
+  ok('a pale-margined cover on a pale board is never cut into', !b.ok ||
+    (b.left * W <= 61 && b.right * W >= 239 && b.top * H <= 51 && b.bottom * H >= 349),
+    'over-cropping is worse than not cropping - got ' + JSON.stringify(b));
 }
 
 // ── 6. the pad ────────────────────────────────────────────────────────────
@@ -200,11 +223,26 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
 // ── 8. the wiring in index.html ───────────────────────────────────────────
 ok('the detector is wired into _fitCrop', /_cropAutoOK && !_cropUserMoved/.test(html));
-ok('auto-crop is gated off cards', /_cropAutoOK = !\(formData\.type === "card"/.test(html));
-// v6.78: main slots AND the two interior-cover spreads (whole-object shots).
-// Never corners or other macros.
-ok('auto-crop is gated to main slots and interior covers only', /_cropAutoOK = .*\(type === "main" \|\| type === "interiorCover"\);/.test(html),
-  'a bounding box round a corner macro is actively wrong');
+// v6.88: one function decides the mode per slot. Cards and every macro
+// (corners, staples, signatures, inserts, coupons) get NO auto-crop: a
+// bounding box round a close-up is actively wrong.
+{
+  const fi = html.indexOf('function autocropModeFor(');
+  const fj = html.indexOf('\n}\n', fi) + 3;
+  const modeFor = new Function('FULL_SLOTS', html.slice(fi, fj) + '\nreturn autocropModeFor;')(
+    [{ key: 'top_pages' }, { key: 'outer_edge' }, { key: 'bottom_pages' }, { key: 'exterior_top_staple' }, { key: 'exterior_bottom_staple' }, { key: 'interior_staples' }]);
+  ok('auto-crop is gated off cards', modeFor('main', 0, true) === null);
+  ok('front and back are strict cover crops', modeFor('main', 0, false) === 'cover' && modeFor('main', 1, false) === 'cover');
+  ok('interior and spine are loose crops', modeFor('main', 2, false) === 'loose' && modeFor('main', 3, false) === 'loose');
+  ok('interior covers are loose crops', modeFor('interiorCover', 0, false) === 'loose' && modeFor('interiorCover', 1, false) === 'loose');
+  ok('the three Full edge shots are loose crops', ['loose', 'loose', 'loose'].every((m, i) => modeFor('interior', i, false) === m));
+  ok('staples, corners and other macros get none',
+    modeFor('interior', 3, false) === null && modeFor('interior', 5, false) === null &&
+    modeFor('corner', 0, false) === null && modeFor('signature', 0, false) === null &&
+    modeFor('insert', 0, false) === null && modeFor('coupon', 0, false) === null,
+    'a bounding box round a corner macro is actively wrong');
+  ok('the cropper asks autocropModeFor', /const _cropAutoMode = autocropModeFor\(type, index/.test(html));
+}
 ok('the user-moved latch is armed on cropstart', /cropstart: function\(\) \{ _cropUserMoved = true; \}/.test(html),
   'without it, _fitCrop at 450ms yanks the box back from under the user');
 ok('detection runs once per open', /if \(!_cropAutoTried\) \{/.test(html));

@@ -3062,12 +3062,17 @@ function renderModal(modal, comic, allItems) {
       </div>
       ${showPriceToggle ? `
       <div class="lvm-toggle-row lvm-toggle-row-secondary">
-        ${(_askingPriceCb && opts.priceTag) ? `<label class="lvm-ask"><span class="lvm-toggle-label">Asking price</span><span class="lvm-ask-box"><span class="lvm-ask-dollar">$</span><input type="text" inputmode="decimal" class="lvm-ask-input" data-action="asking-price" value="${hasAskingPrice ? esc(String(comic.askingPrice)) : ''}" placeholder="0.00" autocomplete="off"></span></label>` : '<div></div>'}
+        <div></div>
         <div class="lvm-toggle" data-action="toggle-price" role="button" tabindex="0">
           <span class="lvm-toggle-label">Include asking price</span>
           <span class="${pricePillClass}"></span>
         </div>
-      </div>` : ''}
+      </div>
+      ${(_askingPriceCb && opts.priceTag) ? `
+      <div class="lvm-toggle-row lvm-toggle-row-secondary">
+        <div></div>
+        <label class="lvm-ask"><span class="lvm-toggle-label">Asking price</span><span class="lvm-ask-box"><span class="lvm-ask-dollar">$</span><input type="text" inputmode="decimal" class="lvm-ask-input" data-action="asking-price" value="${hasAskingPrice ? esc(String(comic.askingPrice)) : ''}" placeholder="0.00" autocomplete="off"></span></label>
+      </div>` : ''}` : ''}
       ${showIncludePriceToggle ? `
       <div class="lvm-toggle-row lvm-toggle-row-secondary">
         <div></div>

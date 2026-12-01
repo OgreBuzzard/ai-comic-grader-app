@@ -145,9 +145,9 @@ function isDeepListBook(title, issue) {
 // gate.
 // If the tier changes again it changes in BOTH files: index.html
 // isFullAssessmentEligible() and here.
-// Tier 4 = $100+ (v6.32). Was 6 ($500+), and 7 ($1000+) before that.
-// 6.84 briefly set 6; 6.85 restored 4 (Matt had misremembered the setting).
-const FULL_MIN_FMV_TIER = 4;
+// Tier 5 = $200+ (v6.86, Matt). History: 7 ($1000+) -> 6 ($500+) -> 4
+// ($100+, v6.32) -> 5. Rates per tier: shared/Notes/DEEP_FULL_UNLOCK_RATES_2026-12-01.md
+const FULL_MIN_FMV_TIER = 5;
 
 function isFullEligible({ title, issueNumber, fmvTier, rgGrade, predictedGrade }) {
   // Historic mega-keys always qualify (server-authoritative list, independent
@@ -505,7 +505,7 @@ JSON shape:
   "photograder": { "focus": "A", "lighting": "A", "flags": [ {"category":"lighting","image":"Interior","note":"shadow across gutter"} ] },
   "fullAssessmentRan": true,
   "aiAssessment": ${JSON.stringify(typeof priorConditionAssessment === 'string' ? priorConditionAssessment : '')},
-  "fullAssessment": "<ONLY the new Full-Assessment findings from the 6 structure images — staples, page completeness, outer edge / trimming. Do NOT repeat the prior Condition Assessment. 2-4 sentences; if the structure is clean, say it confirmed the grade. If you cite a grade, make it the concrete PREDICTED CGC number (e.g. "confirms a predicted CGC 9.5") — never a bare number that could read as the 0-10 RoboGrade, and never a vague band without the CGC number.>",
+  "fullAssessment": "<ONLY the new Full-Assessment findings from the 6 structure images — staples, page completeness, outer edge / trimming. Do NOT repeat the prior Condition Assessment. 2-4 sentences; if the structure is clean, say it confirmed the grade. NO GRADE NUMBERS IN THIS TEXT: never write a grade number or grade name (no \"CGC 9.0\", no \"9.2\", no \"VF/NM\") — the number is shown beside the write-up, and a later pass or a Batch can move it, which would leave the text contradicting the screen. Say in words whether the grade held, moved up or moved down, and why.>",
   "slotFindings": [
     { "slot": "exterior_top_staple", "observations": "<what you saw — concise>" }
   ],

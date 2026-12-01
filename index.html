@@ -1002,7 +1002,7 @@ onAuthStateChanged(auth, async user => {
     /* v6.83: PRINT SHEET / PRINT SINGLE on two lines, so the button keeps its
        quarter-width and the words stay large. */
     #bb-print-go {
-      white-space: normal; font-size: 15px; line-height: 1.05;
+      white-space: normal; font-size: 12px; line-height: 1.05;   /* v6.88: 15 -> 12, Matt */
       border: 1.5px solid #a8701a;
       background: linear-gradient(180deg, #c97a14 0%, #dd9430 38%, #e8b571 100%);
       color: #0d0d0f;
@@ -2031,23 +2031,27 @@ onAuthStateChanged(auth, async user => {
     .give-btn-ok { background: #2a7a3a; color: #fff; border-color: #1f5f2c; }
     .give-btn-ok:active { filter: brightness(0.93); }
     .give-btn-ok:disabled { opacity: 0.5; cursor: default; }
-    /* v6.84, Matt: DARK MODE, asked for by a low-vision user. The app's colours
-       are thousands of inline styles, so this is not a second palette: it
-       INVERTS the page and rotates the hue back, which keeps every text/
-       background pair at exactly the contrast it has today (black on white
-       becomes white on black) and keeps gold gold and green green. Photos,
-       video, canvases and the label preview are inverted BACK so they look
-       real. A filter on the ROOT element does not trap position:fixed, so the
-       header, bottom bar and overlays still pin. Same idea as iOS Smart Invert,
-       scoped to Robograder and switchable in Settings. */
-    html.rg-dark { filter: invert(1) hue-rotate(180deg); background: #ffffff; }
-    html.rg-dark img, html.rg-dark video, html.rg-dark canvas, html.rg-dark iframe,
-    html.rg-dark picture, html.rg-dark .rg-noinvert, html.rg-dark .lvm-preview-wrap {
+    /* DARK MODE - v6.88 rewrite (v6.84's whole-page inversion was far too
+       broad: it flipped the splash, the camera, the scan animation, photos
+       with their own filters, and turned the dark Settings panel light).
+       The job, per Matt: someone who struggles with dark text on a light
+       background reads light text on dark instead. So ONLY the light reading
+       surfaces are inverted - the header, the page, the bottom bar and the
+       print-label card - and inside them every photo and every surface that
+       is already dark or coloured is flipped BACK (class rg-keep, set by
+       _darkScan) so it looks exactly as it does in light mode. Splash,
+       camera, scan, lightbox, cropper, Settings and the dark dialogs are
+       never touched. Invert + hue-rotate keeps each text/background pair at
+       its original contrast and keeps hues; only light and dark swap. */
+    html.rg-dark #header, html.rg-dark #main, html.rg-dark #bottom-bar,
+    html.rg-dark #label-viewer-modal .lvm-card {
       filter: invert(1) hue-rotate(180deg);
     }
-    /* never double-flip a photo inside something already flipped back */
-    html.rg-dark .rg-noinvert img, html.rg-dark .rg-noinvert canvas, html.rg-dark .rg-noinvert video,
-    html.rg-dark .lvm-preview-wrap img, html.rg-dark .lvm-preview-wrap canvas { filter: none; }
+    /* every boundary between a light and a not-light surface flips once more,
+       so nesting works at any depth: page inverted -> dark assessment panel
+       flipped back -> white write-up box inside it inverted again. */
+    html.rg-dark #app { background: #0e0d0c; }   /* the page behind the cards */
+    html.rg-dark .rg-flip { filter: invert(1) hue-rotate(180deg) !important; }
     #settings-panel {
       background: #141210; width: min(320px, 90vw); height: 100vh;
       overflow-y: auto; padding: 0; box-shadow: -4px 0 24px rgba(0,0,0,0.4);
@@ -2573,18 +2577,18 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.85";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.88";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
       // on a label is a claim about what graded the book, not about which CSS
       // fix was live that day. See lib/version.js and HOW_WE_WORK section 10a.
-      window.RG_EPOCH = window.RG_EPOCH || "6.74";
+      window.RG_EPOCH = window.RG_EPOCH || "6.86";
       (function(){
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.85");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.88");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -4399,13 +4403,14 @@ function isFullAssessmentEligible(item) {
   if (!item) return null;
   if (item.labelDetected === true) return null;
   if (!isDeepAssessmentComplete(item)) return null;
-  // v6.32 (Matt): tier 4 — $100+. Was tier 6 ($500+), and tier 7 ($1000+)
-  // before that. A completeness pass, never refunded. (6.84 briefly moved it
-  // back to 6; 6.85 restored 4 - Matt had misremembered where it stood.
-  // Unlock rates at 4/5/6 from the 2026-12-01 export:
-  // shared/Notes/DEEP_FULL_UNLOCK_RATES_2026-12-01.md)
+  // v6.86 (Matt): tier 5 — $200+. Full is the least-tested pass and mostly
+  // settles uncertainties that rarely move the grade, so it should be for
+  // genuine keys. From the 2026-12-01 export, the value gate passes 33% of
+  // books at tier 4, 21% at tier 5, 10% at tier 6
+  // (shared/Notes/DEEP_FULL_UNLOCK_RATES_2026-12-01.md). History: 7 ($1000+)
+  // -> 6 ($500+) -> 4 ($100+, v6.32) -> 5. A completeness pass, never refunded.
   // PAIRED with FULL_MIN_FMV_TIER in api/assess_full.js - change both.
-  if (fmvTierOf(item) >= 4) return { slots: FULL_SLOT_COUNT, slotDefs: FULL_SLOTS, reason: "fmv-tier4" };
+  if (fmvTierOf(item) >= 5) return { slots: FULL_SLOT_COUNT, slotDefs: FULL_SLOTS, reason: "fmv-tier5" };
   // S22: near-perfect books qualify too — the perfect-10 path, refunded if it stays 9.5.
   if (isNearPerfectForFull(item)) return { slots: FULL_SLOT_COUNT, slotDefs: FULL_SLOTS, reason: "near-perfect" };
   return null;
@@ -5191,7 +5196,7 @@ async function migrateComicsToItems() {
   }
 }
 
-const COMIC_DATA_FIELDS = [ "title", "issue", "issueDate", "publisher", "printing", "addedLabelNotes", "grade", "pageQuality", "cgcGrade", "cgcCert", "cgcNotes", "psaGrade", "psaCert", "psaNotes", "assessedCGCGrade", "assessedPSAGrade", "predictedGrade", "gradeAtCeiling", "keyInfo", "graderNotes", "aiGraderNotes", "aiAssessment", "roboGrade", "highGradeTier", "highGradeUnlocked", "highGradeReason", "restorationCheckTier", "restorationReport", "restorationFlag", "restorationHighConfidence", "restorationCheckRan", "uvCheckRuns", "enhance", "slabbingDate", "assessmentHistory", "fullAssessmentRan", "fullUnlockReason", "deepAssessmentRan", "binding", "bindingBasis", "fullAssessmentNotes", "fullInteriorComplete", "fullTrimmingSuspected", "referenceImageUrl", "referenceVolume", "referenceYear", "referenceComparison", "referenceBackImageUrl", "refDebug", "deepUnlocked", "fullUnlocked", "restorationUnlocked", "deepRefundUsed", "deepRefundAt", "fullRefundUsed", "insertImages", "couponImages", "userDefectImages", "insertMeta", "couponMeta", "insertFinding", "couponFinding", "couponQualified", "inPrintQueue", "signatures", "gradeRevisionReason", "photograderPreFull", "format", "adultContent", "cleanUnlocked", "cleanAssessmentRan", "cleanRuns", "cleanBeforeImages", "cleanBeforeMeta", "cleanBeforeResult", "cleanAfterImages", "cleanAfterMeta", "cleanAfterResult", "cleanComparison", "conciergeGate", "proseGrade" ];
+const COMIC_DATA_FIELDS = [ "title", "issue", "issueDate", "publisher", "printing", "addedLabelNotes", "grade", "pageQuality", "cgcGrade", "cgcCert", "cgcNotes", "psaGrade", "psaCert", "psaNotes", "assessedCGCGrade", "assessedPSAGrade", "predictedGrade", "gradeAtCeiling", "keyInfo", "graderNotes", "aiGraderNotes", "aiAssessment", "roboGrade", "highGradeTier", "highGradeUnlocked", "highGradeReason", "restorationCheckTier", "restorationReport", "restorationFlag", "restorationHighConfidence", "restorationCheckRan", "uvCheckRuns", "enhance", "slabbingDate", "assessmentHistory", "fullAssessmentRan", "fullUnlockReason", "deepAssessmentRan", "binding", "bindingBasis", "fullAssessmentNotes", "fullInteriorComplete", "fullTrimmingSuspected", "referenceImageUrl", "referenceVolume", "referenceYear", "referenceComparison", "referenceBackImageUrl", "refDebug", "deepUnlocked", "fullUnlocked", "restorationUnlocked", "deepRefundUsed", "deepRefundAt", "fullRefundUsed", "insertImages", "couponImages", "userDefectImages", "insertMeta", "couponMeta", "insertFinding", "couponFinding", "couponQualified", "inPrintQueue", "signatures", "gradeRevisionReason", "photograderPreFull", "format", "adultContent", "cleanUnlocked", "cleanAssessmentRan", "cleanRuns", "cleanBeforeImages", "cleanBeforeMeta", "cleanBeforeResult", "cleanAfterImages", "cleanAfterMeta", "cleanAfterResult", "cleanComparison", "conciergeGate", "batchNote" ];
 
 const COMIC_DROP_FIELDS = [ "press", "uv", "clean" ];
 
@@ -7680,6 +7685,27 @@ function _initViewMemory() {
   });
 }
 
+// v6.86: "A 5-pass Batch averaged a predicted CGC 9.2 (passes ranged from 9.0
+// to 9.2)." Plain text, no model, nothing charged.
+function _batchSentenceFrom(n, avg, pgs) {
+  if (!avg || !n) return "";
+  const v = (pgs || []).filter(x => Number.isFinite(x));
+  const lo = v.length ? Math.min(...v) : null, hi = v.length ? Math.max(...v) : null;
+  const f = x => x.toFixed(1);
+  const range = (lo == null) ? "" : (lo === hi ? " (every pass agreed)" : " (passes ranged from " + f(lo) + " to " + f(hi) + ")");
+  return "A " + n + "-pass Batch averaged a predicted CGC " + avg + range + ".";
+}
+function _batchSentence(item) {
+  if (!item) return "";
+  if (typeof item.batchNote === "string") return item.batchNote;   // "" = cleared by a later pass
+  // before 6.86: only when the newest history entry IS the batch
+  const h = Array.isArray(item.assessmentHistory) ? item.assessmentHistory : [];
+  const b = h[0];
+  if (!b || !b._batch) return "";
+  const pgs = (b.runs || []).map(r => parseFloat(r && r.predictedGrade)).filter(Number.isFinite);
+  return _batchSentenceFrom(b.runCount || pgs.length, b.predictedGrade || b.grade || "", pgs);
+}
+
 function showDetail(id) {
   _listScrollY = window.scrollY || document.documentElement.scrollTop || 0;
   _lastDetailId = id;
@@ -8067,27 +8093,24 @@ function showDetail(id) {
   }
   // S20 (#53): the write-up is split by assessment level, not one growing field.
   const _mainText = selected.aiAssessment || selected.myAssessment || "";
-  // v6.84: a Batch keeps the existing write-ups but can move the grade, so the
-  // prose can name a grade that is no longer the book's. Say so. Books batched
-  // before proseGrade existed: the entry under the batch record is the grade
-  // the prose was written at.
-  let _proseG = selected.proseGrade || "";
-  if (!_proseG) {
-    const _h = Array.isArray(selected.assessmentHistory) ? selected.assessmentHistory : [];
-    if (_h[0] && _h[0]._batch && _h[1] && !_h[1]._batch && _h[1].grade) _proseG = String(_h[1].grade);
-  }
-  if (_proseG && selected.predictedGrade && parseFloat(_proseG) !== parseFloat(selected.predictedGrade) &&
-      (_mainText || selected.deepAssessment || selected.fullAssessment)) {
-    html += `<div style="margin-top:20px;font-size:13px;line-height:1.4;color:#c9c4bd;border-left:3px solid #f0c860;padding:6px 10px">The write-ups below were written when the predicted grade was ${esc(_proseG)}. A Batch has since set it to ${esc(String(selected.predictedGrade))}.</div>`;
-  }
+  // v6.86: the BATCH SENTENCE. A Batch keeps the write-ups (it does not pay
+  // for five more) but sets the grade, so one plain sentence saying what the
+  // Batch found is added to the END of the last write-up shown. It is a field
+  // of its own and REPLACED by each Batch - never appended - and cleared by
+  // any later Main, Deep or Full. Books batched before 6.86 get the same
+  // sentence built from their newest history entry, so nothing needs a
+  // migration. (6.84's separate "written at 9.0" note is gone: clutter.)
+  const _batchLine = _batchSentence(selected);
+  const _lastProse = selected.fullAssessment ? "full" : selected.deepAssessment ? "deep" : _mainText ? "main" : "";
+  const _withBatch = (kind, text) => esc(text) + (_batchLine && _lastProse === kind ? "\n\n" + esc(_batchLine) : "");
   if (_mainText) {
-    html += `<div style="margin-top:20px"><div class="section-label">Main Assessment</div><div class="notes-box" style="font-style:normal">${esc(_mainText)}</div></div>`;
+    html += `<div style="margin-top:20px"><div class="section-label">Main Assessment</div><div class="notes-box" style="font-style:normal;white-space:pre-line">${_withBatch("main", _mainText)}</div></div>`;
   }
   if (selected.deepAssessment) {
-    html += `<div style="margin-top:14px"><div class="section-label">Deep Assessment</div><div class="notes-box" style="font-style:normal">${esc(selected.deepAssessment)}</div></div>`;
+    html += `<div style="margin-top:14px"><div class="section-label">Deep Assessment</div><div class="notes-box" style="font-style:normal;white-space:pre-line">${_withBatch("deep", selected.deepAssessment)}</div></div>`;
   }
   if (selected.fullAssessment) {
-    html += `<div style="margin-top:14px"><div class="section-label">Full Assessment</div><div class="notes-box" style="font-style:normal">${esc(selected.fullAssessment)}</div></div>`;
+    html += `<div style="margin-top:14px"><div class="section-label">Full Assessment</div><div class="notes-box" style="font-style:normal;white-space:pre-line">${_withBatch("full", selected.fullAssessment)}</div></div>`;
   }
   // v5.26: GRADE REVISION. Its own box rather than a line buried in the Deep
   // write-up — when a second pass moves the number, why it moved is the first
@@ -14328,15 +14351,9 @@ async function submitBatchAssessment() {
     // it would have been the odd choice.)
     resetUvCheckAllowance();
     if (avgPG) {
-      // v6.84: the write-ups are kept (above), so record the grade they were
-      // written at when the batch moves it. ASM #252 (3SRFR7): Main/Deep/Full
-      // said "9.0 stands", the batch then made it 9.2, and Detail showed both
-      // with nothing to say which was current. First move wins - a second
-      // batch must not restamp prose that was never rewritten.
-      if (avgPG !== formData.predictedGrade && !formData.proseGrade && formData.predictedGrade &&
-          (formData.aiAssessment || formData.deepAssessment || formData.fullAssessment)) {
-        formData.proseGrade = formData.predictedGrade;
-      }
+      // v6.86: the Batch's one sentence on the write-up - REPLACED each run.
+      // See _batchSentence and the Detail render.
+      formData.batchNote = _batchSentenceFrom(done.length, avgPG, pgs);
       // PG is averaged and rounded to the half point, same as RG. The slab's
       // official grade (formData.cgcGrade) is untouched — only our prediction.
       formData.predictedGrade = avgPG;
@@ -15083,11 +15100,83 @@ function savePublicSetting(val) {
 function saveDarkSetting(val) {
   try { localStorage.setItem("rg_dark", val ? "1" : "0"); } catch (e) {}
   document.documentElement.classList.toggle("rg-dark", !!val);
+  _darkWatch(!!val);
   const track = document.getElementById("settings-dark-track");
   const thumb = document.getElementById("settings-dark-thumb");
   if (track) track.style.background = val ? "#3a7a20" : "#2a2a2a";
   if (thumb) thumb.style.left = val ? "23px" : "3px";
 }
+// v6.88: walk the inverted surfaces and put class rg-flip on every BOUNDARY.
+// Inside an inverted region: flip back each photo/canvas/video/picture and
+// each opaque surface that is not light (dark panels, coloured buttons, the
+// grade badges) - they look exactly as in light mode. Inside a region that is
+// back to normal: flip each LIGHT surface (a white write-up box inside the
+// dark green assessment panel) so its text is light-on-dark too.
+// "Light" = relative luminance above 0.6.
+const _DARK_ROOTS = ["header", "main", "bottom-bar"];
+function _darkLum(r, g, b) {
+  const f = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+function _darkSurfaceIsLight(cs) {
+  const img = cs.backgroundImage || "";
+  if (img.indexOf("url(") !== -1) return false;              // a picture
+  let cols = [];
+  if (img.indexOf("gradient") !== -1) {
+    const m = img.match(/rgba?\([^)]*\)/g) || [];
+    cols = m.map(x => x.match(/[\d.]+/g).map(Number));
+  }
+  const bg = (cs.backgroundColor || "").match(/[\d.]+/g);
+  if (!cols.length && bg) cols = [bg.map(Number)];
+  cols = cols.filter(c => c.length < 4 || c[3] >= 0.5);
+  if (!cols.length) return null;                             // no surface of its own
+  const lum = cols.reduce((a, c) => a + _darkLum(c[0], c[1], c[2]), 0) / cols.length;
+  return lum > 0.6;
+}
+function _darkWalk(el, inverted) {
+  for (const ch of el.children) {
+    const t = ch.tagName;
+    const media = t === "IMG" || t === "VIDEO" || t === "CANVAS" || t === "PICTURE" || t === "IFRAME";
+    if (ch.classList.contains("rg-flip")) { if (!media) _darkWalk(ch, !inverted); continue; }
+    if (media) { if (inverted) ch.classList.add("rg-flip"); continue; }
+    if (t === "SVG" || t === "svg") continue;
+    let light = null;
+    try { light = _darkSurfaceIsLight(getComputedStyle(ch)); } catch (e) {}
+    if ((inverted && light === false) || (!inverted && light === true)) { ch.classList.add("rg-flip"); _darkWalk(ch, !inverted); continue; }
+    _darkWalk(ch, inverted);
+  }
+}
+let _darkObs = null, _darkPending = false;
+function _darkScan() {
+  _darkPending = false;
+  if (!document.documentElement.classList.contains("rg-dark")) return;
+  for (const id of _DARK_ROOTS) { const r = document.getElementById(id); if (r) _darkWalk(r, true); }
+  const card = document.querySelector("#label-viewer-modal .lvm-card");
+  if (card) _darkWalk(card, true);
+}
+function _darkWatch(on) {
+  if (!on) { if (_darkObs) { _darkObs.disconnect(); _darkObs = null; } return; }
+  if (!_darkObs) {
+    _darkObs = new MutationObserver((muts) => {
+      if (_darkPending) return;
+      // only changes inside the inverted surfaces matter (the scan animation
+      // and the camera mutate constantly and are never inverted)
+      const inScope = n => n && n.closest && n.closest("#header, #main, #bottom-bar, #label-viewer-modal");
+      if (!muts.some(m => inScope(m.target.nodeType === 1 ? m.target : m.target.parentElement) || (m.target === document.body))) return;
+      _darkPending = true;
+      requestAnimationFrame(_darkScan);
+    });
+    _darkObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "src"] });
+  }
+  _darkScan();
+}
+try {
+  if (document.documentElement.classList.contains("rg-dark")) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => _darkWatch(true));
+    else _darkWatch(true);
+  }
+} catch (e) {}
+
 function loadDarkSetting() {
   const on = document.documentElement.classList.contains("rg-dark");
   const cb = document.getElementById("settings-dark-toggle");
@@ -15857,7 +15946,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "6.85"),
+      appVersion: (window.RG_GRADING_VERSION || "6.88"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -16261,7 +16350,7 @@ async function _completeAssessmentInner(opts) {
   formData.assessedCGCGrade = _snapPgToLadder(cgc.grade || "", "assess-result");
   formData.assessedPSAGrade = psa.grade ? String(psa.grade).includes(".") ? String(psa.grade) : parseFloat(psa.grade).toFixed(1) : "";
   formData.predictedGrade = _snapPgToLadder(cgc.grade || "", "assess-result");
-  formData.proseGrade = "";   // v6.84: fresh write-up, written at this grade
+  formData.batchNote = "";    // v6.86: a fresh pass supersedes the Batch sentence
   // The server sets gradeAtCeiling on both the Main and the Deep result, so a
   // Deep overwrites the Main's answer here rather than inheriting it.
   formData.gradeAtCeiling = !!cgc.gradeAtCeiling;
@@ -17814,6 +17903,8 @@ const AUTOCROP_PAD_CM     = 1.5;            // v6.85, Matt: 1.0 was too tight to
 const AUTOCROP_BOOK_W_CM  = 16.83;          // comic trim width, 6.625 in
 const AUTOCROP_PAD_FRAC   = AUTOCROP_PAD_CM / AUTOCROP_BOOK_W_CM;   // 0.0891
 const AUTOCROP_MIN_CONF   = 0.75;           // rectangularity of the found object
+const AUTOCROP_MIN_CONF_LOOSE = 0.60;       // looser shots: spreads, raking spine, edges
+const AUTOCROP_PAD_CM_LOOSE   = 2.0;        // and a bigger margin for them
 const AUTOCROP_SAMPLE_W   = 320;            // detection runs on a downscale
 
 // ── v6.85: AUTO-CROP REWRITE — LAYERS, GROWN IN FROM THE FRAME ─────────────
@@ -17991,12 +18082,59 @@ function _acShape(b, w) {
   return { skew: bestSkew, fill: m / Math.max(1, bestArea), area: m };
 }
 
+// For each side not already at the frame, scan outward up to 15% of the
+// box's short side (and at least 8px). At each offset, the fraction of points
+// along the side's middle 80% where the colour step ACROSS the side (2px
+// apart, unblurred-ish) is at least AC_EDGE_STEP. The outermost offset where
+// that fraction reaches AC_EDGE_RUN is a straight edge; the side moves to it.
+const AC_EDGE_STEP = 16;
+const AC_EDGE_RUN  = 0.45;
+function _acExtendToEdges(rgb, w, h, x0, y0, x1, y1, touch) {
+  const d = (a, b) => Math.hypot(rgb[a * 3] - rgb[b * 3], rgb[a * 3 + 1] - rgb[b * 3 + 1], rgb[a * 3 + 2] - rgb[b * 3 + 2]);
+  const reach = Math.max(8, Math.round(0.15 * Math.min(x1 - x0, y1 - y0)));
+  const moved = [];
+  function scan(side) {
+    const fr = [];
+    for (let k = 2; k <= reach; k++) {
+      let hit = 0, cnt = 0;
+      if (side === "t" || side === "b") {
+        const y = side === "t" ? y0 - k : y1 + k;
+        if (y - 1 < 0 || y + 1 > h - 1) break;
+        const a0 = x0 + Math.round((x1 - x0) * 0.1), a1 = x1 - Math.round((x1 - x0) * 0.1);
+        for (let x = a0; x <= a1; x += 2) { cnt++; if (d((y - 1) * w + x, (y + 1) * w + x) >= AC_EDGE_STEP) hit++; }
+      } else {
+        const x = side === "l" ? x0 - k : x1 + k;
+        if (x - 1 < 0 || x + 1 > w - 1) break;
+        const a0 = y0 + Math.round((y1 - y0) * 0.1), a1 = y1 - Math.round((y1 - y0) * 0.1);
+        for (let y = a0; y <= a1; y += 2) { cnt++; if (d(y * w + x - 1, y * w + x + 1) >= AC_EDGE_STEP) hit++; }
+      }
+      fr.push([k, cnt ? hit / cnt : 0]);
+    }
+    if (!fr.length) return 0;
+    // A noisy or textured surface trips the step test everywhere; an edge is
+    // a line that stands well above that surface's own background rate.
+    const base = fr.map(f => f[1]).sort((a, b) => a - b)[fr.length >> 1];
+    let best = 0;
+    for (const [k, f] of fr) if (f >= AC_EDGE_RUN && f >= base + 0.3) best = k;
+    return best;
+  }
+  const out = { x0, y0, x1, y1, moved: "" };
+  if (!touch.t) { const k = scan("t"); if (k) { out.y0 = Math.max(0, y0 - k - 1); moved.push("t" + k); } }
+  if (!touch.b) { const k = scan("b"); if (k) { out.y1 = Math.min(h - 1, y1 + k + 1); moved.push("b" + k); } }
+  if (!touch.l) { const k = scan("l"); if (k) { out.x0 = Math.max(0, x0 - k - 1); moved.push("l" + k); } }
+  if (!touch.r) { const k = scan("r"); if (k) { out.x1 = Math.min(w - 1, x1 + k + 1); moved.push("r" + k); } }
+  out.moved = moved.join(",");
+  return out;
+}
+
 // gray: Uint8ClampedArray|Array of length >= w*h, 0-255 luminance.
 // rgb:  OPTIONAL, w*h*3 bytes; without it the gray plane is used for all three.
+// opts: { mode: "cover" (default, front/back) | "loose" (other whole-book slots) }
 // Returns { ok, left, top, right, bottom, confidence, method, skew }: bounds as
 // fractions of w/h describing the BOOK, unpadded; skew in degrees (principal
 // axis, see autocropAngle for the sign).
-function autocropDetect(gray, w, h, rgb) {
+function autocropDetect(gray, w, h, rgb, opts) {
+  const loose = !!(opts && opts.mode === "loose");
   const fail = { ok: false, left: 0, top: 0, right: 1, bottom: 1, confidence: 0, method: "none", skew: 0 };
   if (!(w >= 16) || !(h >= 16)) return fail;
   const n = w * h;
@@ -18107,20 +18245,59 @@ function autocropDetect(gray, w, h, rgb) {
     cur = inner; shape = sh; depth = lvl;
   }
 
-  // Touching the frame means the book runs off it: /api/assess gates that at
-  // CROP_FAILURE whatever we do, so say nothing rather than trim three sides.
+  // Touching the frame means the book runs off it. For a COVER (mode
+  // "cover") /api/assess gates that at CROP_FAILURE whatever we do, so say
+  // nothing rather than trim three sides. For the other slots (mode "loose":
+  // interior, spine, interior covers, edges) running off the frame is normal
+  // - those sides are simply left uncropped and only the sides with
+  // background round them are trimmed.
   const edge = Math.max(1, Math.round(0.005 * Math.min(w, h)));
-  if (cur.x0 <= edge || cur.y0 <= edge || cur.x1 >= w - 1 - edge || cur.y1 >= h - 1 - edge) {
+  const touch = { l: cur.x0 <= edge, t: cur.y0 <= edge, r: cur.x1 >= w - 1 - edge, b: cur.y1 >= h - 1 - edge };
+  if (!loose && (touch.l || touch.t || touch.r || touch.b)) {
     return { ...fail, method: "runs-off-frame [" + peelLog.join(" ") + "]", confidence: shape.fill };
   }
+  if (loose && touch.l && touch.t && touch.r && touch.b) return { ...fail, method: "fills-frame", confidence: shape.fill };
   const fw = (cur.x1 - cur.x0 + 1) / w, fh = (cur.y1 - cur.y0 + 1) / h;
   if (!(fw > 0.15 && fh > 0.15)) return { ...fail, method: "too-small", confidence: shape.fill };
+
+  // ── v6.88: NEVER CUT INTO THE BOOK. Matt: a light cover on a light backing
+  // board on a light surface was OVER-cropped - the flood leaked across a
+  // faint edge into the cover's own pale margin. A crop that is too big costs
+  // a nudge; one that is too small costs the assessment. So from each side
+  // the box looks OUTWARD for a straight edge running along it (a faint book
+  // edge, a board edge, a mat edge), on the lightly blurred image, and if it
+  // finds one it moves the side out to the OUTERMOST such line. This can only
+  // ever grow the box.
+  let x0 = cur.x0, y0 = cur.y0, x1 = cur.x1, y1 = cur.y1;
+  const ext = _acExtendToEdges(src, w, h, x0, y0, x1, y1, touch);
+  x0 = ext.x0; y0 = ext.y0; x1 = ext.x1; y1 = ext.y1;
+  // v6.88: and only crop a side if what lies beyond it IS background (a
+  // flooded layer). On an open book the "object" can be one page, and
+  // beyond its inner side is the other page - cropping there cuts the book.
+  // Such a side is treated as running off the frame: left uncropped.
+  const band = Math.max(4, Math.round(0.08 * Math.min(x1 - x0, y1 - y0)));
+  const bgFrac = (ax0, ay0, ax1, ay1) => {
+    let c = 0, b = 0;
+    for (let y = Math.max(0, ay0); y <= Math.min(h - 1, ay1); y++) for (let x = Math.max(0, ax0); x <= Math.min(w - 1, ax1); x++) { c++; if (label[y * w + x] !== -1) b++; }
+    return c ? b / c : 1;
+  };
+  const notBg = [];
+  if (!touch.l && bgFrac(x0 - band, y0, x0 - 1, y1) < 0.8) { touch.l = true; notBg.push("l"); }
+  if (!touch.r && bgFrac(x1 + 1, y0, x1 + band, y1) < 0.8) { touch.r = true; notBg.push("r"); }
+  if (!touch.t && bgFrac(x0, y0 - band, x1, y0 - 1) < 0.8) { touch.t = true; notBg.push("t"); }
+  if (!touch.b && bgFrac(x0, y1 + 1, x1, y1 + band) < 0.8) { touch.b = true; notBg.push("b"); }
+  if (notBg.length) {
+    if (!loose) return { ...fail, method: "not-background-beyond " + notBg.join(",") + " [" + peelLog.join(" ") + "]", confidence: shape.fill };
+    if (touch.l && touch.t && touch.r && touch.b) return { ...fail, method: "fills-frame", confidence: shape.fill };
+  }
+  const minFill = loose ? AUTOCROP_MIN_CONF_LOOSE : AUTOCROP_MIN_CONF;
   return {
-    ok: shape.fill >= AUTOCROP_MIN_CONF,
-    left: cur.x0 / w, top: cur.y0 / h, right: (cur.x1 + 1) / w, bottom: (cur.y1 + 1) / h,
+    ok: shape.fill >= minFill,
+    left: x0 / w, top: y0 / h, right: (x1 + 1) / w, bottom: (y1 + 1) / h,
     confidence: +shape.fill.toFixed(3),
-    method: (shape.fill >= AUTOCROP_MIN_CONF ? "layers" + (depth ? "+peel" + depth : "") : "not-rectangular") + " [" + peelLog.join(" ") + "]",
-    skew: +shape.skew.toFixed(2)
+    method: (shape.fill >= minFill ? "layers" + (depth ? "+peel" + depth : "") : "not-rectangular") + " [" + peelLog.join(" ") + "]" + (ext.moved ? " ext " + ext.moved : "") + (notBg.length ? " keep " + notBg.join(",") : ""),
+    skew: +shape.skew.toFixed(2),
+    touch: touch
   };
 }
 
@@ -18198,14 +18375,56 @@ function _acRender(img, deg) {
 
 // Returns { box, angle } or null. `box` is PADDED and expressed against the
 // image AS ROTATED BY `angle`; apply the rotation before using the box.
-function autocropFromImage(img) {
+// v6.88: which detector mode a slot gets, or null for none. Front and Back are
+// whole covers ("cover": strict, refuses if the book runs off the frame).
+// Interior, Spine, the two interior covers and the three Full edge shots
+// ("loose"): those routinely run off the frame, so only the sides with
+// background round them are trimmed, with a bigger margin. Corners, staples,
+// signatures, inserts, coupons and cards: never.
+function autocropModeFor(type, index, isCard) {
+  if (isCard) return null;
+  if (type === "main") return (index === 0 || index === 1) ? "cover" : "loose";
+  if (type === "interiorCover") return "loose";
+  if (type === "interior") {
+    const k = (FULL_SLOTS[index] || {}).key;
+    return (k === "top_pages" || k === "outer_edge" || k === "bottom_pages") ? "loose" : null;
+  }
+  return null;
+}
+
+// Loose pad: 2cm of the book's short side, and never less than 5% of the
+// photo's short side - a Full edge shot's "book" can be a thin strip.
+function _acPadFor(box, w, h, mode) {
+  if (mode !== "loose") return autocropPad(box, w, h, AUTOCROP_PAD_FRAC);
+  const short = Math.min((box.right - box.left) * w, (box.bottom - box.top) * h);
+  const px = Math.max(short * (AUTOCROP_PAD_CM_LOOSE / AUTOCROP_BOOK_W_CM), 0.05 * Math.min(w, h));
+  const dx = px / w, dy = px / h, t = box.touch || {};
+  return {
+    left:   t.l ? 0 : Math.max(0, box.left - dx),
+    top:    t.t ? 0 : Math.max(0, box.top - dy),
+    right:  t.r ? 1 : Math.min(1, box.right + dx),
+    bottom: t.b ? 1 : Math.min(1, box.bottom + dy)
+  };
+}
+
+// Returns { box, angle } or null. `box` is PADDED and expressed against the
+// image AS ROTATED BY `angle`; apply the rotation before using the box.
+function autocropFromImage(img, mode) {
+  mode = mode || "cover";
   try {
     if (!img || !(img.naturalWidth > 0) || !(img.naturalHeight > 0)) return null;
 
     const flat = _acRender(img, 0);
     if (!flat) return null;
-    const first = autocropDetect(flat.gray, flat.w, flat.h, flat.rgb);
-    if (!first.ok) { console.log("[autocrop] no suggestion (" + first.method + ", conf " + first.confidence.toFixed(2) + ")"); return null; }
+    const first = autocropDetect(flat.gray, flat.w, flat.h, flat.rgb, { mode });
+    if (!first.ok) { console.log("[autocrop] " + mode + ": no suggestion (" + first.method + ", conf " + first.confidence.toFixed(2) + ")"); return null; }
+    if (mode === "loose") {
+      // A suggestion that trims almost nothing is noise in the cropper.
+      const p = _acPadFor(first, flat.w, flat.h, mode);
+      if ((p.right - p.left) * (p.bottom - p.top) > 0.92) { console.log("[autocrop] loose: would trim under 8% - leaving the photo whole"); return null; }
+      console.log("[autocrop] loose: conf " + first.confidence.toFixed(2) + ", " + first.method);
+      return { box: p, angle: 0 };    // never rotates a loose shot
+    }
 
     const angle = autocropAngle(flat.gray, flat.w, flat.h, first, flat.rgb);
     if (!angle) {
@@ -18215,10 +18434,10 @@ function autocropFromImage(img) {
 
     // Re-detect on the DEROTATED render. The first box was the bounding box of
     // a tilted book, which is bigger than the book on every side; measuring
-    // again once it is upright is what makes the 1cm margin actually 1cm.
+    // again once it is upright is what makes the margin actually the margin.
     const rot = _acRender(img, -angle);
     if (!rot) return { box: autocropPad(first, flat.w, flat.h, AUTOCROP_PAD_FRAC), angle: 0 };
-    const second = autocropDetect(rot.gray, rot.w, rot.h, rot.rgb);
+    const second = autocropDetect(rot.gray, rot.w, rot.h, rot.rgb, { mode });
     if (!second.ok) {
       console.log("[autocrop] skew " + angle + "deg found but the derotated frame did not detect (" + second.method + ") - not rotating");
       return { box: autocropPad(first, flat.w, flat.h, AUTOCROP_PAD_FRAC), angle: 0 };
@@ -18319,7 +18538,8 @@ function openCropper(type, index) {
     // v6.78: and the Deep's two interior-cover spreads. runCropperSequence has
     // opened the cropper on them since S22 for exactly this, but this test
     // still said main only, so they always came up uncropped.
-    const _cropAutoOK = !(formData.type === "card" || !!formData._isCard) && (type === "main" || type === "interiorCover");
+    const _cropAutoMode = autocropModeFor(type, index, formData.type === "card" || !!formData._isCard);
+    const _cropAutoOK = !!_cropAutoMode;
     _cropperInstance = new Cropper(img, {
       aspectRatio: _cropCardFB ? 5/7 : NaN,
       // S22: viewMode 2 (whole image fits WITHIN the frame) instead of 1 (image
@@ -18418,7 +18638,7 @@ function openCropper(type, index) {
               try {
                 if (!_cropAutoTried) {
                   _cropAutoTried = true;
-                  _cropAutoBox = autocropFromImage(document.getElementById("cropper-img"));
+                  _cropAutoBox = autocropFromImage(document.getElementById("cropper-img"), _cropAutoMode);
                   // Rotation is applied ONCE, before any box is set. The box
                   // from autocropFromImage is expressed against the rotated
                   // image, and Cropper's canvas after .rotate() is that same
@@ -19891,7 +20111,7 @@ async function submitFullAssessment() {
         // on the ladder, but this is the write site and the guard belongs at
         // write sites rather than at the paths we happen to have checked.
         formData.predictedGrade = _snapPgToLadder(_fullGrade, "full-result");
-        formData.proseGrade = "";   // v6.84: fresh Full write-up
+        formData.batchNote = "";    // v6.86: a fresh pass supersedes the Batch sentence
         formData.assessedCGCGrade = formData.predictedGrade;
         // Full is the last pass; there is no deeper tier to promise. Clear the
         // "(+)" so a 9.6(+) that a Full confirmed does not keep implying more.
