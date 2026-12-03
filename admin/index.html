@@ -2734,6 +2734,37 @@ async function saveCredits(uid) {
   }
 }
 
+// v6.98: does this book's record hold its photos, and are they in Storage?
+// A grade with no photos is a save that stopped after the grade was written;
+// the files are often in Storage anyway and can be put back.
+async function _photoDiag(uid, id) {
+  const box = document.getElementById('photo-diag');
+  if (!box) return;
+  try {
+    const r = await api(`/api/item_photos?uid=${encodeURIComponent(uid)}&id=${encodeURIComponent(id)}`);
+    const f = r.fields || {};
+    const slots = (r.files || []).map(x => x.slot.replace(/\.jpg$/, ''));
+    const missing = ['images', 'cornerImages', 'interiorCoverImages'].filter(k => !f[k]);
+    const fixable = (f.images === 0 && slots.some(s => /^(front_cover|back_cover|page_quality|raking_light)$/.test(s)))
+      || (f.cornerImages === 0 && slots.some(s => /^corner_/.test(s)))
+      || (f.interiorCoverImages === 0 && slots.some(s => /^interior_cover_/.test(s)));
+    box.innerHTML = `Photos in record: main ${f.images || 0} · corners ${f.cornerImages || 0} · interior covers ${f.interiorCoverImages || 0}`
+      + (r.provisionalSave ? ' · <b style="color:#e07a6a">save stopped after the grade (provisional)</b>' : '')
+      + `<br>In Storage (${slots.length}): ${slots.length ? escapeHtml(slots.join(', ')) : 'none'}`
+      + (fixable ? ` <button id="photo-relink" style="margin-left:6px;padding:3px 9px;font-size:11px;border:1px solid #8a7a2a;border-radius:6px;background:var(--panel-2);color:#f0c860;cursor:pointer">Relink photos from Storage</button>` : '');
+    const b = document.getElementById('photo-relink');
+    if (b) b.onclick = async () => {
+      b.disabled = true; b.textContent = 'Relinking…';
+      try {
+        const x = await api('/api/item_photos', { method: 'POST', body: { uid, id, action: 'relink' } });
+        b.textContent = x.relinked && x.relinked.length ? 'Relinked: ' + x.relinked.join(', ') + ' - reload' : (x.note || 'Nothing to relink');
+      } catch (e) { b.textContent = 'Failed: ' + (e.message || e); }
+    };
+  } catch (e) {
+    box.textContent = 'Photos: ' + (e.message || e);
+  }
+}
+
 async function showItem(uid, id, fromTab) {
   if (fromTab === 'items' && state.view !== 'item') {
     state.itemsScrollY = window.scrollY || document.documentElement.scrollTop || 0;
@@ -2772,6 +2803,7 @@ async function showItem(uid, id, fromTab) {
   try {
     const { item } = await api(`/api/item?uid=${encodeURIComponent(uid)}&id=${encodeURIComponent(id)}`);
     renderItemDetail(item);
+    _photoDiag(uid, id);
   } catch (e) {
     document.querySelector('main').innerHTML =
       `<div class="err-banner">Item load failed: ${escapeHtml(e.message)}</div>`;
@@ -3244,6 +3276,9 @@ function renderItemDetail(it) {
       ${ebayLine(it.ebayAsk, false)}
     </div>
     ${(it.clientPlatform || it.clientAppVersion) ? `<div style="margin:-2px 0 12px;font-size:11px;color:#8a8d96;">\uD83D\uDCF1 CLIENT: <b style="color:#c8ccd4;">${escapeHtml(String(it.clientPlatform||'?')).toUpperCase()}</b>${it.clientAppVersion ? ' \u00B7 v' + escapeHtml(String(it.clientAppVersion)) : ''}${it.clientSavedAt ? ' \u00B7 saved ' + _fmtDateTime(it.clientSavedAt) : ''}</div>` : ''}
+
+    <!-- v6.98: photo diagnosis / recovery (admin/api/item_photos.js). -->
+    <div id="photo-diag" data-uid="${escapeAttr(it.uid || '')}" data-id="${escapeAttr(it.id || '')}" style="margin:-4px 0 12px;font-size:11px;color:#8a8d96;">Photos: checking Storage…</div>
 
     <h3 class="section-h">Sub-scores</h3>
     ${(() => {
