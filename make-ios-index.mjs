@@ -518,7 +518,14 @@ async function _iosBuyCredits(pkg) {
   } catch (e) {
     if (!_isCancelError(e)) {
       const msg = ((e && (e.message || e.code)) || 'Unknown error') + '';
-      window.rgPopup("Purchase failed: " + msg, { type: "error" });
+      // v6.94: "Cannot find product" means the store has not published this
+      // product to this storefront yet (or not in this country) - not a fault
+      // the user can fix. Say that in words instead of the raw store error.
+      if (/cannot find product|product.*not.*found|item.*unavailable/i.test(msg)) {
+        window.rgPopup("This purchase isn't available from the App Store yet. Nothing was charged. Please try again later.", { type: "error" });
+      } else {
+        window.rgPopup("Purchase failed: " + msg, { type: "error" });
+      }
     }
     return;
   }

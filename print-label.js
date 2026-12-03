@@ -772,6 +772,10 @@ export function ensureStylesInjected() {
     border: 1.5px solid #c8c0b4; border-radius: 8px; background: #fff; color: #1a1008;
     font-size: 16px; font-family: inherit;
   }
+  /* v6.95: option rows are left-aligned and a fixed height (the Asking Price
+     input's), so showing the input does not change the row's height. */
+  .lvm-opt-row { justify-content: flex-start; flex-wrap: nowrap; min-height: 44px; box-sizing: border-box; }
+  .lvm-opt-row .lvm-ask-box { margin-left: auto; }
   .lvm-toggle-row-secondary {
     background: #ede9e0;
     padding-top: 6px;
@@ -3060,34 +3064,30 @@ function renderModal(modal, comic, allItems) {
       <div class="lvm-toggle-row lvm-toggle-row-sizes">
         ${sizeSegments}
       </div>
-      ${showPriceToggle ? `
-      <div class="lvm-toggle-row lvm-toggle-row-secondary">
-        <div></div>
-        <div class="lvm-toggle" data-action="toggle-price" role="button" tabindex="0">
-          <span class="lvm-toggle-label">Include asking price</span>
-          <span class="${pricePillClass}"></span>
+      <!-- v6.95, Matt: both toggles on the left, thermal first. The Asking
+           Price field sits on the SAME line as its toggle, to the right, so
+           turning it on never adds a row and never shrinks the label preview. -->
+      <div class="lvm-toggle-row lvm-toggle-row-secondary lvm-opt-row">
+        <div class="lvm-toggle" data-action="toggle-mono" role="button" tabindex="0">
+          <span class="${monoPillClass}"></span>
+          <span class="lvm-toggle-label">Thermal printer (black only)</span>
         </div>
       </div>
-      ${(_askingPriceCb && opts.priceTag) ? `
-      <div class="lvm-toggle-row lvm-toggle-row-secondary">
-        <div></div>
-        <label class="lvm-ask"><span class="lvm-toggle-label">Asking price</span><span class="lvm-ask-box"><span class="lvm-ask-dollar">$</span><input type="text" inputmode="decimal" class="lvm-ask-input" data-action="asking-price" value="${hasAskingPrice ? esc(String(comic.askingPrice)) : ''}" placeholder="0.00" autocomplete="off"></span></label>
-      </div>` : ''}` : ''}
-      ${showIncludePriceToggle ? `
-      <div class="lvm-toggle-row lvm-toggle-row-secondary">
-        <div></div>
-        <div class="lvm-toggle" data-action="toggle-include-price" role="button" tabindex="0">
+      ${showPriceToggle ? `
+      <div class="lvm-toggle-row lvm-toggle-row-secondary lvm-opt-row">
+        <div class="lvm-toggle" data-action="toggle-price" role="button" tabindex="0">
+          <span class="${pricePillClass}"></span>
           <span class="lvm-toggle-label">Include asking price</span>
+        </div>
+        ${(_askingPriceCb && opts.priceTag) ? `<span class="lvm-ask-box"><span class="lvm-ask-dollar">$</span><input type="text" inputmode="decimal" class="lvm-ask-input" data-action="asking-price" value="${hasAskingPrice ? esc(String(comic.askingPrice)) : ''}" placeholder="0.00" autocomplete="off" aria-label="Asking price"></span>` : ''}
+      </div>` : ''}
+      ${showIncludePriceToggle ? `
+      <div class="lvm-toggle-row lvm-toggle-row-secondary lvm-opt-row">
+        <div class="lvm-toggle" data-action="toggle-include-price" role="button" tabindex="0">
           <span class="${includePricePillClass}"></span>
+          <span class="lvm-toggle-label">Include asking price</span>
         </div>
       </div>` : ''}
-      <div class="lvm-toggle-row lvm-toggle-row-secondary">
-        <div></div>
-        <div class="lvm-toggle" data-action="toggle-mono" role="button" tabindex="0">
-          <span class="lvm-toggle-label">Thermal printer (black only)</span>
-          <span class="${monoPillClass}"></span>
-        </div>
-      </div>
       <div class="lvm-preview-area">
         <div class="lvm-preview-frame" style="--lvm-label-w: ${fmt.pixelW}px; --lvm-label-h: ${fmt.pixelH}px;">
           <div class="lvm-preview-wrap" style="--lvm-label-w: ${fmt.pixelW}px; --lvm-label-h: ${fmt.pixelH}px;">
@@ -3298,6 +3298,15 @@ function renderModal(modal, comic, allItems) {
 }
 
 function closeModal(modal) {
+  // v6.95: if the Asking Price field still has focus (iOS does not move focus
+  // to a tapped button), hiding the modal left a focused, invisible input.
+  // The app hides its bottom bar while a text field has focus, so the bar
+  // never came back: no Back button. Blur first so the app sees focus leave
+  // (this also fires the field's change handler, which saves the price).
+  try {
+    const a = document.activeElement;
+    if (a && modal.contains(a) && typeof a.blur === 'function') a.blur();
+  } catch (e) {}
   modal.classList.remove('open');
   document.body.classList.remove('lvm-locked');
 }

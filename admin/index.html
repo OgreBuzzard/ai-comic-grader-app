@@ -2253,6 +2253,62 @@ function showTimingDetail(t) {
   document.getElementById('timing-close').onclick = () => modal.remove();
 }
 
+// v6.95: one card per Unlimited purchase: assessments run, the credits they
+// would have cost, what they cost us, and two small per-day charts on the same
+// day axis (assessments, then token cost - two charts, not two y-axes).
+async function _unlUsageLoad(uid) {
+  const box = document.getElementById('unl-usage');
+  if (!box) return;
+  try {
+    const r = await api('/api/unlimited_usage?uid=' + encodeURIComponent(uid));
+    box.innerHTML = (r.weeks || []).map(_unlUsageCard).join('');
+  } catch (e) {
+    box.innerHTML = `<div style="font-size:11px;color:var(--text-dim)">Unlimited usage: ${escapeHtml(e.message || String(e))}</div>`;
+  }
+}
+function _unlMiniBars(days, key, color, fmt) {
+  const W = 300, Hh = 46, padL = 4, padR = 4, gap = 2;
+  const n = days.length, max = Math.max(...days.map(d => d[key]), 0);
+  const bw = (W - padL - padR - gap * (n - 1)) / n;
+  const bars = days.map((d, i) => {
+    const v = d[key], h = max ? Math.max(v ? 2 : 0, Math.round((v / max) * (Hh - 4))) : 0;
+    const x = padL + i * (bw + gap);
+    // a full-height transparent hit target per day, so hover works on empty days too
+    return `<g><title>Day ${d.day}: ${fmt(v)}</title><rect x="${x.toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${Hh}" fill="transparent"/>`
+      + (h ? `<rect x="${x.toFixed(1)}" y="${Hh - h}" width="${bw.toFixed(1)}" height="${h}" rx="2" fill="${color}"/>` : '') + `</g>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${Hh + 1}" width="100%" style="max-width:${W}px;display:block" role="img" aria-label="${key} per day">`
+    + `<line x1="0" y1="${Hh + 0.5}" x2="${W}" y2="${Hh + 0.5}" stroke="#2f3a2f"/>${bars}</svg>`;
+}
+function _unlUsageCard(w) {
+  const money = v => '$' + (v < 10 ? v.toFixed(2) : v.toFixed(0));
+  const k = w.usesByKind || {};
+  const kinds = ['main', 'deep', 'full', 'batch'].filter(x => k[x]).map(x => `${k[x]} ${x}`).join(' · ');
+  const perCredit = w.creditsEquivalent ? ' (' + money(w.costUsd / w.creditsEquivalent) + '/credit)' : '';
+  const days = w.days || [];
+  const axis = days.length ? `<div style="display:flex;justify-content:space-between;max-width:300px;font-size:10px;color:var(--text-dim)"><span>Day 1</span><span>Day ${days.length}</span></div>` : '';
+  const maxU = Math.max(0, ...days.map(d => d.uses)), maxC = Math.max(0, ...days.map(d => d.costUsd));
+  const head = `${escapeHtml(w.source || '?')} · bought ${escapeHtml(_fmtDateTime(w.purchasedAt))} · <b>${escapeHtml(w.status)}</b>`
+    + (w.firstUseAt ? ` · first use ${escapeHtml(_fmtDateTime(w.firstUseAt))}` : '')
+    + (w.endsAt ? ` · ends ${escapeHtml(_fmtDateTime(w.endsAt))}` : '')
+    + (w.bonusHours ? ` · <span style="color:#f0c860">+${w.bonusHours}h gifted</span>` : '')
+    + (w.restartedAt ? ` · restarted ${escapeHtml(_fmtDateTime(w.restartedAt))}` : '');
+  return `<div style="padding:8px 10px;border:1px solid #2a4a2a;border-radius:8px;background:#0f1610;font-size:12px;color:#cde;margin-top:6px">
+    <div style="font-size:11px;color:var(--text-dim)">${head}</div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0">
+      <div><div style="font-size:18px;font-weight:700;color:var(--text)">${w.uses}</div><div style="font-size:10px;color:var(--text-dim)">assessments${kinds ? ' (' + escapeHtml(kinds) + ')' : ''}</div></div>
+      <div><div style="font-size:18px;font-weight:700;color:var(--text)">${w.creditsEquivalent}</div><div style="font-size:10px;color:var(--text-dim)">credits it would have cost</div></div>
+      <div><div style="font-size:18px;font-weight:700;color:var(--text)">${money(w.costUsd)}</div><div style="font-size:10px;color:var(--text-dim)">token cost${escapeHtml(perCredit)}</div></div>
+    </div>
+    ${w.firstUseAt ? `
+    <div style="font-size:10px;color:var(--text-dim);margin-top:4px">Assessments per day (max ${maxU})</div>
+    ${_unlMiniBars(days, 'uses', '#7aa838', v => v + ' assessment' + (v === 1 ? '' : 's'))}
+    <div style="font-size:10px;color:var(--text-dim);margin-top:6px">Token cost per day (max ${money(maxC)})</div>
+    ${_unlMiniBars(days, 'costUsd', '#f0c860', v => money(v))}
+    ${axis}` : '<div style="font-size:11px;color:var(--text-dim)">Not started yet.</div>'}
+  </div>`;
+}
+
 // v6.81: Unlimited controls on the user page. Grant = a week waiting for the
 // first assessment (as if bought); Grant + start now = the clock runs from
 // now; End = stops it (no refund block); Clear = as if never bought.
@@ -2264,17 +2320,27 @@ async function _unlAdminWire(uid) {
     st.innerHTML = `Unlimited: <b>${escapeHtml(r.status || 'none')}</b>`
       + (r.endsAt ? ` · ends ${escapeHtml(_fmtDateTime(r.endsAt))}` : '')
       + (u.uses ? ` · ${u.uses} assessments` : '')
+      + (u.bonusHours ? ` · <span style="color:#f0c860">+${u.bonusHours}h gifted</span>` : '')
       + (u.source ? ` · ${escapeHtml(u.source)}` : '')
       + (r.blocked ? ' · <span style="color:#e07a6a">blocked (refund)</span>' : '');
   };
+  _unlUsageLoad(uid);
   try { show(await api('/api/unlimited_set?uid=' + encodeURIComponent(uid))); }
   catch (e) { if (st) st.textContent = 'Unlimited: ' + (e.message || e); }
   document.querySelectorAll('.unl-act').forEach(b => {
     b.onclick = async () => {
       const act = b.dataset.act;
-      const body = act === 'grant_now' ? { uid, action: 'grant', startNow: true } : { uid, action: act };
+      let body = act === 'grant_now' ? { uid, action: 'grant', startNow: true } : { uid, action: act };
+      // v6.95: gift time / restart. Time goes on from NOW if the week has ended.
+      if (act === 'add_day') body = { uid, action: 'add_hours', hours: 24 };
+      if (act === 'add_hours') {
+        const h = prompt('Hours to add (1-720). If their 15 days have ended, the time starts now.', '24');
+        if (h == null) return;
+        body = { uid, action: 'add_hours', hours: Number(h) };
+      }
+      if (act === 'restart' && !confirm('Give this account a fresh 15 days starting now, on the same purchase?')) return;
       if (st) st.textContent = 'Working…';
-      try { show(await api('/api/unlimited_set', { method: 'POST', body })); }
+      try { show(await api('/api/unlimited_set', { method: 'POST', body })); _unlUsageLoad(uid); }
       catch (e) { if (st) st.textContent = 'Failed: ' + (e.message || e); }
     };
   });
@@ -2360,7 +2426,14 @@ function renderUserDetail(user, items, publicRate) {
           <button class="unl-act" data-act="end" style="padding:5px 10px;font-size:11px;border:1px solid #6a4a2a;border-radius:7px;background:var(--panel-2);color:#cde;cursor:pointer">End week</button>
           <button class="unl-act" data-act="clear" style="padding:5px 10px;font-size:11px;border:1px solid #6a2a2a;border-radius:7px;background:var(--panel-2);color:#cde;cursor:pointer">Clear (and unblock)</button>
         </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+          <button class="unl-act" data-act="add_day" style="padding:5px 10px;font-size:11px;border:1px solid #8a7a2a;border-radius:7px;background:var(--panel-2);color:#f0c860;cursor:pointer">+1 day</button>
+          <button class="unl-act" data-act="add_hours" style="padding:5px 10px;font-size:11px;border:1px solid #8a7a2a;border-radius:7px;background:var(--panel-2);color:#f0c860;cursor:pointer">+ hours…</button>
+          <button class="unl-act" data-act="restart" style="padding:5px 10px;font-size:11px;border:1px solid #8a7a2a;border-radius:7px;background:var(--panel-2);color:#f0c860;cursor:pointer">Restart 15 days</button>
+        </div>
       </div>
+      <!-- v6.95: what each Unlimited purchase ran and cost (admin/api/unlimited_usage.js). -->
+      <div id="unl-usage" style="margin-top:8px"></div>
     </div>
     <h3 class="section-h">Items (${items.length})</h3>
     ${items.length === 0

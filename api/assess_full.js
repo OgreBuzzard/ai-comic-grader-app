@@ -903,6 +903,9 @@ Rules:
           // a real 0 keeps the row inside the coverage count, where leaving the
           // field off would not.
           creditsCharged: _creditDebited ? _CREDIT_COST : 0, ...(_unlimitedCov ? { unlimited: true } : {}),
+          // v6.95: who ran it. Main rows always had this; Deep and Full did not,
+          // so admin could not add up what an Unlimited week cost.
+          uid: (typeof _fullUid !== 'undefined' && _fullUid) ? _fullUid : null,
           // v6.54: the per-type cost averages need a discriminator. Nothing on
           // these rows said what KIND of assessment they were - the admin was
           // averaging Main, Deep, Full, Batch passes and Post-Cleaning into one

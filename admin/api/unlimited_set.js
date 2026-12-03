@@ -13,6 +13,10 @@
 //   POST { uid, action: 'clear' }         -> removes the week and any refund
 //                                            block, so the account is as if it
 //                                            never had Unlimited (history kept)
+//   POST { uid, action: 'add_hours', hours } -> v6.95: gift time (from now if
+//                                            the week has ended)
+//   POST { uid, action: 'restart' }       -> v6.95: a fresh 15 days from now on
+//                                            the same purchase
 // Every change is stamped unlimitedAdminLog with who and when.
 
 function parseServiceAccount() {
@@ -85,6 +89,48 @@ export default async function handler(req, res) {
       const history = Array.isArray(u.unlimitedHistory) ? u.unlimitedHistory.slice(-9) : [];
       if (u.unlimited && u.unlimited.purchasedAt) history.push(u.unlimited);
       await uRef.update({ unlimited: FieldValue.delete(), unlimitedBlocked: FieldValue.delete(), unlimitedHistory: history, unlimitedAdminLog: FieldValue.arrayUnion(log) });
+    } else if (action === 'add_hours' || action === 'restart') {
+      // v6.95, Matt: gift time to someone who hit a bug or sent good feedback,
+      // or give them a fresh 15 days on the SAME purchase.
+      //
+      // HOW: the end is always startedAt + 360 hours - on the server
+      // (lib/unlimited.js) AND in every app build already shipped. So time is
+      // added by moving startedAt LATER, which every client already reads
+      // correctly; no new field has to reach the 1.17 apps first. The real
+      // first-use time is kept once in originalStartedAt (admin's usage chart
+      // counts days from it), and bonusHours totals what was gifted.
+      const x = u.unlimited;
+      if (!x || !x.purchasedAt) return res.status(400).json({ error: 'no Unlimited week on this account' });
+      if (x.revokedAt && x.revokeReason !== 'admin_end') return res.status(400).json({ error: 'this week was refunded (' + (x.revokeReason || '?') + '); grant a new week instead' });
+      const startBy = Date.parse(x.startBy || '') || 0;
+      let start = x.startedAt ? Date.parse(x.startedAt) : null;
+      if (!start && startBy && now >= startBy) start = startBy;   // auto-started on day 30
+      if (!start) return res.status(400).json({ error: 'the 15 days have not started yet (they start at the first assessment), so there is nothing to add to' });
+      const curEnd = x.revokedAt ? Math.min(start + 360 * H, Date.parse(x.revokedAt) || now) : start + 360 * H;
+      let newEnd, added;
+      if (action === 'restart') {
+        newEnd = now + 360 * H;
+        added = 0;
+      } else {
+        const hours = Math.round(Number(src.hours));
+        if (!(hours >= 1 && hours <= 24 * 30)) return res.status(400).json({ error: 'hours must be 1 to 720' });
+        // An ended week gets the time from NOW, not tacked onto a past end.
+        newEnd = Math.max(curEnd, now) + hours * H;
+        added = hours;
+      }
+      log.hours = added;
+      log.prevEndsAt = new Date(curEnd).toISOString();
+      log.newEndsAt = new Date(newEnd).toISOString();
+      const upd = {
+        'unlimited.startedAt': new Date(newEnd - 360 * H).toISOString(),
+        'unlimited.endsAt': new Date(newEnd).toISOString(),
+        'unlimited.originalStartedAt': x.originalStartedAt || new Date(start).toISOString(),
+        unlimitedAdminLog: FieldValue.arrayUnion(log)
+      };
+      if (added) upd['unlimited.bonusHours'] = FieldValue.increment(added);
+      if (action === 'restart') upd['unlimited.restartedAt'] = new Date(now).toISOString();
+      if (x.revokedAt) { upd['unlimited.revokedAt'] = null; upd['unlimited.revokeReason'] = null; }
+      await uRef.update(upd);
     } else if (action) {
       return res.status(400).json({ error: 'unknown action ' + action });
     }

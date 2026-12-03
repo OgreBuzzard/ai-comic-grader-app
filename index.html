@@ -2577,7 +2577,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.93";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.95";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2588,7 +2588,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.93");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.95");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -5080,50 +5080,131 @@ async function initFirebase() {
   // onSnapshot, fetching the whole collection twice. The first emission now
   // handles initial-load sequencing; an error callback falls back to a one-off
   // getDocs so the app can never get stuck on the loading state.
-  let _firstSnap = true;
+  _subscribeItems(0);
+}
+
+// ── v6.94: NEVER SHOW AN EMPTY COLLECTION THAT ISN'T EMPTY ──────────────────
+// Matt, after installing each new app version: signed in to his main account,
+// the list showed only the sample book, and it took 2-3 sign-out/sign-in
+// rounds before his collection appeared. Three ways the old code got there,
+// all of which painted the SAMPLE as though the account had no books:
+//   1. The listener's first emission can come from the local cache before the
+//      server has answered (snap.metadata.fromCache). With no cache that is an
+//      EMPTY list - and it was rendered as "no books".
+//   2. A listener error (most likely an auth token not yet valid on a fresh
+//      install - permission-denied / unauthenticated) KILLS the listener for
+//      good, and the fallback getDocs often failed the same way.
+//   3. loadItems() turned ANY error into items = [] and showed the sample.
+// Now: a cached-empty first emission is not shown; errors refresh the sign-in
+// token and re-subscribe (backing off); an empty answer for an account that
+// has had books on this device is double-checked first; and a real failure
+// shows "couldn't load - Retry", never the sample.
+let _itemsUnsub = null;
+const _ITEMS_RETRY_MS = [800, 1600, 3200, 6400];
+function _hadItemsKey() { const u = window._currentUser && window._currentUser.uid; return u ? "rg_had_items_" + u : null; }
+function _noteHadItems(n) { try { const k = _hadItemsKey(); if (k && n > 0) localStorage.setItem(k, "1"); } catch (e) {} }
+function _hadItemsBefore() { try { const k = _hadItemsKey(); return !!(k && localStorage.getItem(k)); } catch (e) { return false; } }
+function _mapItems(docs) {
+  // S20: guard each doc so a single malformed item can't throw and wipe the
+  // whole list. The bad one is skipped (and logged) and the rest still load.
+  return docs.map(d => {
+    try {
+      const c = flattenForApp({ id: d.id, ...d.data() });
+      return { ...c, pageQuality: normPageQuality(c.pageQuality) };
+    } catch (e) {
+      console.error("[load] skipped unparseable item", d.id, e);
+      return null;
+    }
+  }).filter(Boolean);
+}
+function _showLoadFailure(err) {
+  window._loadingState = false;
+  try { refreshHeaderControls(); } catch (e) {}
+  const main = document.getElementById("main");
+  if (main) main.innerHTML = `<div class="card" style="margin-top:24px;text-align:center;padding:28px 20px">
+    <div style="font-size:17px;font-weight:700;color:#1a1614;margin-bottom:8px">Your collection didn't load</div>
+    <div style="font-size:14px;color:#5a4e44;line-height:1.5;margin-bottom:18px">Your books are safe. The app couldn't reach them just now - usually a moment after an update or on a weak connection.</div>
+    <button class="rg-btn rg-btn-primary rg-btn-md" onclick="_retryItems()" style="padding:0 36px">Try again</button>
+  </div>`;
+  console.error("[load] gave up:", err && (err.code || err.message || err));
+  if (typeof window.signalAppReady === "function") window.signalAppReady();
+}
+function _retryItems() {
+  const main = document.getElementById("main");
+  if (main) main.innerHTML = `<div style="text-align:center;padding:40px 0;color:#8a7a6a;font-size:14px">Loading your collection…</div>`;
+  _subscribeItems(0);
+}
+function _subscribeItems(attempt) {
+  if (!window._currentUser) return;
+  if (_itemsUnsub) { try { _itemsUnsub(); } catch (e) {} _itemsUnsub = null; }
+  let _firstSnap = true, _emptyChecked = false;
   const _tSnap = Date.now();
-  fsOnSnapshot(userItemsCollection(), snap => {
-    console.log("[load] snapshot", snap.docs.length, "docs in", Date.now() - _tSnap, "ms", _firstSnap ? "(initial)" : "(update)");
-    // S20: guard each doc so a single malformed item can't throw and wipe the
-    // whole list. A user seeing ONLY the sample book is the signature of this
-    // map throwing on one bad entry — now the bad one is skipped (and logged)
-    // and the rest still load.
-    items = snap.docs.map(d => {
-      try {
-        const c = flattenForApp({ id: d.id, ...d.data() });
-        return { ...c, pageQuality: normPageQuality(c.pageQuality) };
-      } catch (e) {
-        console.error("[load] skipped unparseable item", d.id, e);
-        return null;
-      }
-    }).filter(Boolean);
-    if (items.length === 0) {
-      items = [ {
-        ...SAMPLE_COMIC
-      } ];
+  let coll;
+  try { coll = userItemsCollection(); } catch (e) { _showLoadFailure(e); return; }
+  _itemsUnsub = fsOnSnapshot(coll, { includeMetadataChanges: true }, snap => {
+    const fromCache = !!(snap.metadata && snap.metadata.fromCache);
+    console.log("[load] snapshot", snap.docs.length, "docs in", Date.now() - _tSnap, "ms", _firstSnap ? "(initial)" : "(update)", fromCache ? "[cache]" : "[server]");
+    if (_firstSnap && fromCache && snap.docs.length === 0) return;   // (1) wait for the server
+    // metadata-only changes (cache -> server, pending write -> saved) once the
+    // list is up: nothing to redraw
+    if (!_firstSnap && typeof snap.docChanges === "function" && snap.docChanges().length === 0) return;
+    const mapped = _mapItems(snap.docs);
+    if (_firstSnap && mapped.length === 0 && !_emptyChecked && _hadItemsBefore()) {
+      // An account that has had books on this device answered "none". Check
+      // once more with a fresh token before believing it.
+      _emptyChecked = true;
+      console.warn("[load] empty answer for an account that had books here - re-checking");
+      (async () => {
+        try { await window._currentUser.getIdToken(true); } catch (e) {}
+        try {
+          const again = await fsGetDocs(coll);
+          if (again.docs.length) { console.log("[load] re-check found", again.docs.length, "docs"); _subscribeItems(0); return; }
+        } catch (e) { console.warn("[load] re-check failed:", e && (e.code || e.message)); }
+        _applyItems([], true);
+        _firstSnap = false;
+      })();
+      return;
     }
-    if (_firstSnap) {
-      _firstSnap = false;
-      window._loadingState = false;
-      refreshHeaderControls();
-      renderList();
-      updateStats();
-      _migratePrintState();   // S22: migrate legacy Print ownership -> inPrintQueue flag
-      // v6.38: now that the items exist, reopen whatever the user was looking
-      // at before the WebView was discarded. See _restoreRememberedView.
-      try { _initViewMemory(); _restoreRememberedView(); } catch (e) { console.warn("[restore]", e); }
-      if (typeof window.signalAppReady === "function") window.signalAppReady();
-    } else {
-      if (view === "list") renderList();
-      updateStats();
-    }
+    if (_emptyChecked && _firstSnap && mapped.length === 0) return;   // the re-check above decides
+    _noteHadItems(mapped.length);
+    _applyItems(mapped, _firstSnap);
+    _firstSnap = false;
   }, err => {
-    console.error("[load] snapshot listener error:", err);
-    if (_firstSnap) {
-      _firstSnap = false;
-      loadItems();
+    console.error("[load] snapshot listener error:", err && (err.code || err.message), "attempt", attempt + 1);
+    _itemsUnsub = null;
+    if (!_firstSnap) {   // a live listener died later: reconnect quietly
+      setTimeout(() => _subscribeItems(0), 2000);
+      return;
     }
+    if (attempt < _ITEMS_RETRY_MS.length) {   // (2) fresh token, back off, re-subscribe
+      setTimeout(async () => {
+        try { await window._currentUser.getIdToken(true); } catch (e) {}
+        _subscribeItems(attempt + 1);
+      }, _ITEMS_RETRY_MS[attempt]);
+      return;
+    }
+    _showLoadFailure(err);
   });
+  // Still nothing from the server after 15s (offline, stuck socket): say so
+  // rather than spin, and offer a retry.
+  setTimeout(() => { if (_firstSnap && attempt === 0 && window._loadingState !== false) _showLoadFailure("timeout"); }, 15000);
+}
+function _applyItems(list, first) {
+  items = list.length ? list : [ { ...SAMPLE_COMIC } ];
+  if (first) {
+    window._loadingState = false;
+    refreshHeaderControls();
+    renderList();
+    updateStats();
+    _migratePrintState();   // S22: migrate legacy Print ownership -> inPrintQueue flag
+    // v6.38: now that the items exist, reopen whatever the user was looking
+    // at before the WebView was discarded. See _restoreRememberedView.
+    try { _initViewMemory(); _restoreRememberedView(); } catch (e) { console.warn("[restore]", e); }
+    if (typeof window.signalAppReady === "function") window.signalAppReady();
+  } else {
+    if (view === "list") renderList();
+    updateStats();
+  }
 }
 
 function userItemsCollection() {
@@ -5603,8 +5684,21 @@ async function loadItems() {
       }
     }).filter(Boolean);
   } catch (e) {
-    console.error("Load error:", e);
-    items = [];
+    // v6.94: an error is NOT an empty collection. Retry with a fresh token,
+    // then say so - never show the sample book over a load that failed.
+    console.error("Load error:", e && (e.code || e.message));
+    items = null;
+    for (const ms of _ITEMS_RETRY_MS) {
+      await new Promise(r => setTimeout(r, ms));
+      try {
+        try { await window._currentUser.getIdToken(true); } catch (x) {}
+        const snap2 = await fsGetDocs(userItemsCollection());
+        items = _mapItems(snap2.docs);
+        _noteHadItems(items.length);
+        break;
+      } catch (e2) { console.error("Load retry failed:", e2 && (e2.code || e2.message)); items = null; }
+    }
+    if (items === null) { _showLoadFailure(e); return; }
   }
   if (items.length === 0) {
     items = [ {
@@ -5699,19 +5793,27 @@ function togglePrintModeFromBar() {
 }
 // A fixed bar rides up on top of the on-screen keyboard in a WebView and covers
 // the field being typed into. Hide it while any text field has focus.
+// v6.95: a field only counts if it is visible. A field inside an overlay that
+// was closed while it had focus stays document.activeElement on iOS, and the
+// bar stayed hidden for good (Print Label -> type a price -> X: no Back).
+function _isTypingField(a) {
+  if (!a || !(a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable)) return false;
+  if (a.tagName === "INPUT" && /^(checkbox|radio|button|submit|range|file|color)$/i.test(a.type || "")) return false;
+  return !!(a.getClientRects && a.getClientRects().length);
+}
+function _kbBarSync() {
+  const b = document.getElementById("bottom-bar");
+  if (b) b.classList.toggle("kb-hidden", _isTypingField(document.activeElement));
+}
 document.addEventListener("focusin", e => {
-  const t = e.target;
-  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) {
+  if (_isTypingField(e.target)) {
     const b = document.getElementById("bottom-bar"); if (b) b.classList.add("kb-hidden");
   }
 });
-document.addEventListener("focusout", () => {
-  setTimeout(() => {
-    const a = document.activeElement;
-    if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable)) return;
-    const b = document.getElementById("bottom-bar"); if (b) b.classList.remove("kb-hidden");
-  }, 50);
-});
+document.addEventListener("focusout", () => { setTimeout(_kbBarSync, 50); });
+// Belt and braces: any tap re-checks, so the bar can never stay hidden
+// behind a field nobody can see.
+document.addEventListener("click", () => { setTimeout(_kbBarSync, 60); }, true);
 
 function refreshHeaderControls() {
   const loading = !!window._loadingState;
@@ -6764,7 +6866,11 @@ const UNLIMITED_TERMS_HTML = `<div style="font-size:17px;font-weight:700;color:#
 async function buyUnlimited() {
   if (!window._currentUser) { appAlert("Please sign in first."); return; }
   if (!_unlimitedOnSale()) { appAlert("Unlimited isn't on sale right now."); return; }
-  try { await loadUserCredits(); } catch (e) {}
+  // v6.94: was a bare await - on a slow connection the terms took ~10s to
+  // appear (Matt, live 1.17). The account is already loaded at startup; this
+  // only refreshes it, so it gets 2.5s and then the terms show regardless.
+  // The server re-checks every one of these conditions before charging.
+  try { await Promise.race([loadUserCredits(), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
   if (window._unlimitedBlocked) { appAlert("Unlimited isn't available on this account. Email support@robograder.app if you think that's wrong."); return; }
   const st = _unlimitedStatus().status;
   if (st === "pending" || st === "active") {
@@ -15971,7 +16077,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "6.93"),
+      appVersion: (window.RG_GRADING_VERSION || "6.95"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
