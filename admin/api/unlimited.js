@@ -47,7 +47,7 @@ export default async function handler(req, res) {
     const rows = snap.docs.map(d => {
       const u = d.data() || {};
       const x = u.unlimited || {};
-      const startBy = Date.parse(x.startBy || '') || null;
+      const startBy = Math.max(Date.parse(x.startBy || '') || 0, Date.parse('2027-02-01T08:00:00Z'));   // v6.96: 31 Jan 2027 floor
       let start = x.startedAt ? Date.parse(x.startedAt) : null;
       if (!start && startBy && now >= startBy) start = startBy;
       const end = start ? start + 360 * 3600 * 1000 : null;   // v6.82: 15 days
@@ -56,7 +56,7 @@ export default async function handler(req, res) {
         uid: d.id, name: u.displayName || u.email || d.id, email: u.email || null, transferCode: u.transferCode || null,
         status, purchasedAt: x.purchasedAt || null, source: x.source || null,
         startedAt: start ? new Date(start).toISOString() : null, endsAt: end ? new Date(end).toISOString() : null,
-        startBy: x.startBy || null, uses: x.uses || 0, usesByKind: x.usesByKind || {},
+        startBy: startBy ? new Date(startBy).toISOString() : null, uses: x.uses || 0, usesByKind: x.usesByKind || {},
         revokedAt: x.revokedAt || null, revokeReason: x.revokeReason || null,
         blocked: !!u.unlimitedBlocked, credits: u.assessmentCredits ?? null,
         pastWeeks: (Array.isArray(u.unlimitedHistory) ? u.unlimitedHistory : []).map(h => ({ purchasedAt: h.purchasedAt, uses: h.uses || 0, usesByKind: h.usesByKind || {}, revokedAt: h.revokedAt || null }))

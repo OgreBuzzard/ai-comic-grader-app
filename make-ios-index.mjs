@@ -532,6 +532,7 @@ async function _iosBuyCredits(pkg) {
   const jws = txn && txn.jwsRepresentation;
   if (!jws) { window.rgPopup("Purchase couldn't be verified (no receipt). If you were charged, email support@robograder.app.", { type: "error" }); return; }
   try {
+    if (typeof _buyBusy === "function") _buyBusy(true);   // v6.97: "Confirming your purchase..." over the Buy screen
     const idToken = await window._currentUser.getIdToken();
     const resp = await fetch("/api/verify_iap", {
       method: "POST",
@@ -539,11 +540,16 @@ async function _iosBuyCredits(pkg) {
       body: JSON.stringify({ jws })
     });
     const data = await resp.json().catch(function(){ return {}; });
-    if (resp.ok && data.ok && data.unlimited) { await loadUserCredits(); hideBuyCredits(); if (typeof _unlimitedPurchased === "function") _unlimitedPurchased(data.unlimited); }
+    // v6.97: Unlimited closes the Buy screen AT ONCE and sets the state from
+    // the answer; the account re-read happens behind it (Matt, live 1.17: the
+    // Buy screen sat for ~10s and the coin kept the balance until a relaunch).
+    if (resp.ok && data.ok && data.unlimited) { if (typeof _buyBusy === "function") _buyBusy(false); hideBuyCredits(); if (typeof _unlimitedPurchased === "function") _unlimitedPurchased(data.unlimited); }
     else if (resp.ok && data.ok) { await loadUserCredits(); hideBuyCredits(); window.rgPopup("Added " + data.credits + " assessments to your account.", { type: "success", title: "Purchase complete", onClose: function(){ if (typeof maybeShowRepeatBuyerDiscount === "function") maybeShowRepeatBuyerDiscount(); } }); }
     else { window.rgPopup("We couldn't credit your purchase: " + (data.error || "unknown error") + "\\n\\nIf you were charged, your receipt is on file — email support@robograder.app and we'll fix it.", { type: "error" }); }
   } catch (e) {
     window.rgPopup("Network error verifying your purchase. If you were charged, reopen the app or email support@robograder.app.", { type: "error" });
+  } finally {
+    if (typeof _buyBusy === "function") _buyBusy(false);
   }
 }
 

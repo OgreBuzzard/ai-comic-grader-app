@@ -2577,7 +2577,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.95";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "6.97";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2588,7 +2588,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.95");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "6.97");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -6490,6 +6490,10 @@ async function loadUserCredits() {
       window._lastShortBoxAt = data.lastShortBoxAt || data.lastPurchaseAt || null;
       // v6.79: Unlimited state (lib/unlimited.js writes it).
       window._unlimited = (data.unlimited && typeof data.unlimited === "object") ? data.unlimited : null;
+      // v6.97: a read that lands before the purchase reached the account must
+      // not wipe the state the purchase answer just set (see _unlimitedPurchased).
+      if (!window._unlimited && window._unlimitedProvisional && Date.now() - window._unlimitedProvisional.at < 10 * 60e3) window._unlimited = window._unlimitedProvisional.rec;
+      else if (window._unlimited) window._unlimitedProvisional = null;
       window._unlimitedKnown = true;   // v6.93: the promo waits for this
       setTimeout(_unlimitedPromoMaybe, 2500);
       window._unlimitedBlocked = data.unlimitedBlocked === true;
@@ -6694,6 +6698,7 @@ async function _ackGift() {
 const UNLIMITED_BUY_ENABLED = true;   // v6.90: switched on (Matt, 2026-12-01)
 const UNLIMITED_HOURS = 360;   // v6.82: 15 days (was 168 = 7 days)
 const UNLIMITED_START_WINDOW_DAYS = 30;
+const UNLIMITED_START_FLOOR = Date.parse("2027-02-01T08:00:00Z");   // v6.96: end of 31 Jan 2027 Pacific (lib/unlimited.js)
 const UNLIMITED_SALE_START = Date.parse("2026-11-27T08:00:00Z");
 const UNLIMITED_SALE_END = Date.parse("2027-01-01T08:00:00Z");
 try { if (/[?&]unlimitedtest=1\b/.test(location.search)) localStorage.setItem("rg_unlimited_tester", "1"); } catch (e) {}
@@ -6703,7 +6708,7 @@ function _unlimitedStatus() {
   const x = window._unlimited;
   if (!x || !x.purchasedAt || x.revokedAt) return { status: "none" };
   const now = Date.now();
-  const startBy = Date.parse(x.startBy || "") || (Date.parse(x.purchasedAt) + UNLIMITED_START_WINDOW_DAYS * 864e5);
+  const startBy = Math.max(Date.parse(x.startBy || "") || (Date.parse(x.purchasedAt) + UNLIMITED_START_WINDOW_DAYS * 864e5), UNLIMITED_START_FLOOR);
   let start = x.startedAt ? Date.parse(x.startedAt) : null;
   if (!start && now >= startBy) start = startBy;
   if (!start) return { status: "pending", startBy };
@@ -6750,7 +6755,17 @@ function _unlimitedRefreshUI() {
 }
 // A covered assessment came back: the week may have just started.
 function _unlimitedNoteResult(result) {
-  if (!result || !result.unlimited || !window._unlimited) return;
+  if (!result || !result.unlimited) return;
+  // v6.97: the server covered this run but the app never learned of the
+  // purchase (it only knew after a relaunch). Take it from the answer.
+  if (!window._unlimited && result.unlimited.endsAt) {
+    const end = Date.parse(result.unlimited.endsAt);
+    if (Number.isFinite(end)) window._unlimited = { purchasedAt: new Date(end - UNLIMITED_HOURS * 3600e3).toISOString(), startedAt: new Date(end - UNLIMITED_HOURS * 3600e3).toISOString(), endsAt: result.unlimited.endsAt };
+    try { updateStats(); } catch (e) {}
+    try { loadUserCredits().then(() => updateStats()).catch(() => {}); } catch (e) {}
+    return;
+  }
+  if (!window._unlimited) return;
   if (!window._unlimited.startedAt && result.unlimited.endsAt) {
     const end = Date.parse(result.unlimited.endsAt);
     if (Number.isFinite(end)) {
@@ -6855,7 +6870,7 @@ function _refreshUnlimitedCard() {
 const UNLIMITED_TERMS_HTML = `<div style="font-size:17px;font-weight:700;color:#f0e6da;margin-bottom:8px">Unlimited Grading</div>
 <div style="font-size:13px;line-height:1.45;max-height:52vh;overflow:auto;padding-right:4px">
 <p style="margin:0 0 8px">15 days (360 hours) of Main, Deep, Full, Batch and Post-Cleaning assessments without using credits. Comics and magazines only.</p>
-<p style="margin:0 0 8px"><b>The 15 days start with your first assessment</b> after you buy, not at purchase. If you haven't started within 30 days, it starts on its own on day 30.</p>
+<p style="margin:0 0 8px"><b>The 15 days start with your first assessment</b> after you buy, not at purchase. If you haven't started by January 31, 2027, it starts on its own then.</p>
 <p style="margin:0 0 8px"><b>Photos must be taken with Robograder's camera.</b> Uploading from your photo library is off while Unlimited is on, so you'll need a phone or tablet with a camera.</p>
 <p style="margin:0 0 8px">Rate limits apply: re-running the same photos is limited to 3 times an hour for each kind of assessment, and Batch to once an hour and 3 times a day. Retaking any photo lifts the re-run limit.</p>
 <p style="margin:0 0 8px">Your credits aren't used. When the 15 days end you have the same balance you started with.</p>
@@ -6887,9 +6902,37 @@ async function buyUnlimited() {
 }
 
 // After a store purchase (the native generators call this) or a Stripe return.
+// v6.97: "Confirming your purchase..." over the Buy screen while the store's
+// receipt is checked, so it never looks stuck with only Cancel to press.
+function _buyBusy(on) {
+  let el = document.getElementById("buy-busy");
+  if (!on) { if (el) el.style.display = "none"; return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "buy-busy";
+    el.style.cssText = "position:fixed;inset:0;z-index:4000;background:rgba(20,14,8,0.72);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;color:#f0e6da;font:600 17px/1.3 'Barlow Condensed',sans-serif;letter-spacing:0.4px;text-align:center;padding:24px";
+    el.innerHTML = '<div style="width:34px;height:34px;border:3px solid rgba(240,230,218,0.25);border-top-color:#e8c257;border-radius:50%;animation:rgspin 0.9s linear infinite"></div><div>Confirming your purchase…</div><style>@keyframes rgspin{to{transform:rotate(360deg)}}</style>';
+    document.body.appendChild(el);
+  }
+  el.style.display = "flex";
+}
 function _unlimitedPurchased(outcome) {
   if (outcome === "granted" || outcome === "already_processed") {
+    // v6.97: set the state NOW from the purchase answer (infinity in the coin,
+    // 15d 00h 00m frozen under it), then re-read the account behind it. In 1.17
+    // the coin kept the balance until a relaunch: the re-read after the store
+    // sheet came back stale or failed, and nothing tried again.
+    if (!_unlimitedOn()) {
+      const now = Date.now();
+      const rec = { purchasedAt: new Date(now).toISOString(), startBy: new Date(Math.max(now + UNLIMITED_START_WINDOW_DAYS * 864e5, UNLIMITED_START_FLOOR)).toISOString(), startedAt: null, endsAt: null };
+      window._unlimitedProvisional = { at: now, rec };
+      window._unlimited = rec;
+    }
     updateStats();
+    try { _refreshUnlimitedCard(); } catch (e) {}
+    [1500, 5000, 15000].forEach(ms => setTimeout(() => {
+      if (window._unlimitedProvisional) loadUserCredits().then(() => updateStats()).catch(() => {});
+    }, ms));
     appAlert("Unlimited is ready. Your 15 days start with your first assessment. Remember: photos have to be taken with Robograder's camera.");
   } else if (outcome === "blocked_active") {
     appAlert("You already had Unlimited running, so this purchase wasn't added. Email support@robograder.app and we'll refund it.");
@@ -16077,7 +16120,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "6.95"),
+      appVersion: (window.RG_GRADING_VERSION || "6.97"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -22592,7 +22635,7 @@ initFirebase();
     </div>
     
     <div id="buy-referral-note" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid #e8dec8;font-size:12.5px;line-height:1.5;color:#6a5a4a;text-align:center">You can now give out free credits with a Referral Bonus in Settings.</div>
-    <button onclick="hideBuyCredits()" style="margin-top:16px;width:100%;padding:12px 16px;background:#fff;color:#3a2a1a;border:1.5px solid #c8a96e;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;letter-spacing:0.5px">Cancel</button>
+    <button onclick="hideBuyCredits()" style="margin-top:16px;width:100%;padding:12px 16px;background:#fff;color:#3a2a1a;border:1.5px solid #c8a96e;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;letter-spacing:0.5px">Close</button>
   </div>
 </div>
 

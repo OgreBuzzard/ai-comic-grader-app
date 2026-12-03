@@ -60,7 +60,7 @@ export default async function handler(req, res) {
 
     const now = Date.now();
     const weeks = weeksRaw.map((x, i) => {
-      const startBy = Date.parse(x.startBy || '') || null;
+      const startBy = Math.max(Date.parse(x.startBy || '') || 0, Date.parse('2027-02-01T08:00:00Z'));   // v6.96: 31 Jan 2027 floor
       let shifted = x.startedAt ? Date.parse(x.startedAt) : null;
       if (!shifted && startBy && now >= startBy) shifted = startBy;
       const first = x.originalStartedAt ? Date.parse(x.originalStartedAt) : shifted;

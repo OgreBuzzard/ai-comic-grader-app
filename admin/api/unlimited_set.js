@@ -74,7 +74,7 @@ export default async function handler(req, res) {
       await uRef.update({
         unlimited: {
           purchasedAt: new Date(now).toISOString(), purchaseId: 'admin_' + now, source: 'admin',
-          startBy: new Date(now + 30 * 24 * H).toISOString(),
+          startBy: new Date(Math.max(now + 30 * 24 * H, Date.parse('2027-02-01T08:00:00Z'))).toISOString(),   // v6.96: 31 Jan 2027 floor
           startedAt: startNow ? new Date(now).toISOString() : null,
           endsAt: startNow ? new Date(now + 360 * H).toISOString() : null,   // v6.82: 15 days
           uses: 0, usesByKind: {}, revokedAt: null, revokeReason: null
@@ -102,7 +102,7 @@ export default async function handler(req, res) {
       const x = u.unlimited;
       if (!x || !x.purchasedAt) return res.status(400).json({ error: 'no Unlimited week on this account' });
       if (x.revokedAt && x.revokeReason !== 'admin_end') return res.status(400).json({ error: 'this week was refunded (' + (x.revokeReason || '?') + '); grant a new week instead' });
-      const startBy = Date.parse(x.startBy || '') || 0;
+      const startBy = Math.max(Date.parse(x.startBy || '') || 0, Date.parse('2027-02-01T08:00:00Z'));   // v6.96
       let start = x.startedAt ? Date.parse(x.startedAt) : null;
       if (!start && startBy && now >= startBy) start = startBy;   // auto-started on day 30
       if (!start) return res.status(400).json({ error: 'the 15 days have not started yet (they start at the first assessment), so there is nothing to add to' });
@@ -138,7 +138,7 @@ export default async function handler(req, res) {
     const x = d.unlimited || null;
     let status = 'none', endsAt = null;
     if (x && x.purchasedAt && !x.revokedAt) {
-      const startBy = Date.parse(x.startBy || '') || 0;
+      const startBy = Math.max(Date.parse(x.startBy || '') || 0, Date.parse('2027-02-01T08:00:00Z'));   // v6.96
       let start = x.startedAt ? Date.parse(x.startedAt) : null;
       if (!start && startBy && now >= startBy) start = startBy;
       if (!start) status = 'waiting for first assessment';

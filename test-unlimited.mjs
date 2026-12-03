@@ -26,7 +26,9 @@ ok('started 2 days ago -> active', U.unlimitedState(user({ startedAt: new Date(n
 ok('started 8 days ago -> still active (15-day period)', U.unlimitedState(user({ startedAt: new Date(now - 8 * 24 * H).toISOString() }), now).status === 'active');
 ok('started 16 days ago -> ended', U.unlimitedState(user({ startedAt: new Date(now - 16 * 24 * H).toISOString() }), now).status === 'ended');
 ok('ends exactly 360 hours after the start', U.unlimitedState(user({ startedAt: new Date(now - 10 * H).toISOString() }), now).endsAt === now - 10 * H + 360 * H);
-ok('unused past day 30 -> auto-started on day 30', (() => { const s = U.unlimitedState(user({ startBy: new Date(now - 2 * 24 * H).toISOString() }), now); return s.status === 'active' && s.autoStarted; })());
+ok('unused, bought in the sale -> still pending on day 31 (waits for 31 Jan)', U.unlimitedState({ unlimited: { purchasedAt: '2026-12-01T12:00:00Z', startBy: '2026-12-31T12:00:00Z' } }, Date.parse('2027-01-05T12:00:00Z')).status === 'pending');
+ok('unused -> auto-starts at the end of 31 Jan 2027 Pacific', (() => { const s = U.unlimitedState({ unlimited: { purchasedAt: '2026-12-01T12:00:00Z' } }, Date.parse('2027-02-02T00:00:00Z')); return s.status === 'active' && s.autoStarted && s.startedAt === Date.parse('2027-02-01T08:00:00Z'); })());
+ok('a purchase after 2 Jan 2027 still gets 30 days', U.unlimitedStartBy(Date.parse('2027-03-01T00:00:00Z')) === Date.parse('2027-03-31T00:00:00Z'));
 ok('refunded -> none', U.unlimitedState(user({ revokedAt: new Date().toISOString() }), now).status === 'none');
 ok('sale window', !U.unlimitedOnSale(Date.parse('2026-11-26T12:00:00Z')) && U.unlimitedOnSale(Date.parse('2026-11-27T12:00:00Z')) && U.unlimitedOnSale(Date.parse('2026-12-31T20:00:00Z')) && !U.unlimitedOnSale(Date.parse('2027-01-01T09:00:00Z')));
 
