@@ -94,10 +94,19 @@ export default async function handler(req, res) {
       const m = u && String(u).match(/\/o\/([^?]+)/);
       return m ? decodeURIComponent(m[1]) : null;
     };
+    // v7.00: the file can exist and the link still fail - a Storage download
+    // URL carries a TOKEN, and re-uploading to the same path issues a new one.
+    // New Mutants 98: all 10 files present, 8 links dead. Check the token too.
+    const tokenOf = (x) => { const u = typeof x === 'string' ? x : (x && x.url); const m = u && String(u).match(/[?&]token=([^&]+)/); return m ? decodeURIComponent(m[1]) : null; };
+    const tokensOfFile = (f) => String((f.metadata && f.metadata.metadata && f.metadata.metadata.firebaseStorageDownloadTokens) || '').split(',').filter(Boolean);
+    const fileByName = Object.fromEntries(files.map(f => [f.name, f]));
     const entryState = async (x) => {
       const path = pathOf(x);
       if (!path) return { path: null, exists: false };
-      if (fileNames.has(path)) return { path, exists: true, here: true };
+      if (fileNames.has(path)) {
+        const t = tokenOf(x), ok = !t || tokensOfFile(fileByName[path]).includes(t);
+        return { path, exists: true, here: true, tokenOk: ok };
+      }
       try { const [ok] = await bucket.file(path).exists(); return { path, exists: !!ok, here: false }; }
       catch (e) { return { path, exists: null, here: false }; }
     };
@@ -105,7 +114,25 @@ export default async function handler(req, res) {
 
     if (action === 'relink') {
       const upd = {}, done = [];
+      // 1. Links whose file is here but whose token is stale: same file, fresh
+      //    URL. Everything else on the entry (source, capturedAt, hash) is kept.
+      for (const field of Object.keys(GROUPS)) {
+        const arr = Array.isArray(it[field]) ? it[field] : [];
+        let fixed = 0;
+        const out = [];
+        for (const x of arr) {
+          const st = x ? await entryState(x) : null;
+          if (st && st.exists && st.here && st.tokenOk === false) {
+            const url = await urlOf(fileByName[st.path]);
+            out.push(typeof x === 'string' ? url : { ...x, url });
+            fixed++;
+          } else out.push(x);
+        }
+        if (fixed) { upd[field] = out; done.push(field + ' (' + fixed + ' stale link' + (fixed === 1 ? '' : 's') + ')'); }
+      }
+      // 2. Empty fields, or fields whose links all point at missing files.
       for (const [field, slots] of Object.entries(GROUPS)) {
+        if (upd[field]) continue;
         if (fieldCount(field) > 0) {
           // Only replace a field whose stored photos ALL point at missing files.
           const st = await Promise.all((it[field] || []).filter(Boolean).map(entryState));

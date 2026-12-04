@@ -2750,16 +2750,17 @@ async function _photoDiag(uid, id) {
     const bad = k => (ent[k] || []).filter(e => e.exists === false).length;
     const elsewhere = k => (ent[k] || []).filter(e => e.exists && !e.here).length;
     const allBad = k => (ent[k] || []).length > 0 && bad(k) === (ent[k] || []).length;
+    const stale = k => (ent[k] || []).filter(e => e.exists && e.here && e.tokenOk === false).length;
     const notes = ['images', 'cornerImages', 'interiorCoverImages'].map(k => {
       const n = { images: 'main', cornerImages: 'corners', interiorCoverImages: 'interior covers' }[k];
-      return (bad(k) ? `${n}: ${bad(k)} broken link${bad(k) === 1 ? '' : 's'}` : '') + (elsewhere(k) ? `${bad(k) ? '; ' : n + ': '}${elsewhere(k)} from another book's folder` : '');
+      return (stale(k) ? `${n}: ${stale(k)} stale link${stale(k) === 1 ? '' : 's'} (file there, old token)` : '') + (bad(k) ? `${stale(k) ? '; ' : n + ': '}${bad(k)} broken link${bad(k) === 1 ? '' : 's'}` : '') + (elsewhere(k) ? `${bad(k) ? '; ' : n + ': '}${elsewhere(k)} from another book's folder` : '');
     }).filter(Boolean);
-    const fixable = ((f.images === 0 || allBad('images')) && slots.some(s => /^(front_cover|back_cover|page_quality|raking_light)$/.test(s)))
+    const fixable = stale('images') || stale('cornerImages') || stale('interiorCoverImages') || ((f.images === 0 || allBad('images')) && slots.some(s => /^(front_cover|back_cover|page_quality|raking_light)$/.test(s)))
       || ((f.cornerImages === 0 || allBad('cornerImages')) && slots.some(s => /^corner_/.test(s)))
       || ((f.interiorCoverImages === 0 || allBad('interiorCoverImages')) && slots.some(s => /^interior_cover_/.test(s)));
     box.innerHTML = `Photos in record: main ${f.images || 0} · corners ${f.cornerImages || 0} · interior covers ${f.interiorCoverImages || 0}`
       + (r.provisionalSave ? ' · <b style="color:#e07a6a">save stopped after the grade (provisional)</b>' : '')
-      + (notes.length ? `<br><b style="color:#e07a6a">${escapeHtml(notes.join(' · '))}</b>` : (Object.keys(ent).length ? '<br><span style="color:#7aa838">Every stored photo link points at a real file.</span>' : ''))
+      + (notes.length ? `<br><b style="color:#e07a6a">${escapeHtml(notes.join(' · '))}</b>` : (Object.keys(ent).length ? '<br><span style="color:#7aa838">Every stored photo link points at a real file with a current token.</span>' : ''))
       + `<br>In Storage (${slots.length}): ${slots.length ? escapeHtml(slots.join(', ')) : 'none'}`
       + (fixable ? ` <button id="photo-relink" style="margin-left:6px;padding:3px 9px;font-size:11px;border:1px solid #8a7a2a;border-radius:6px;background:var(--panel-2);color:#f0c860;cursor:pointer">Relink photos from Storage</button>` : '');
     const b = document.getElementById('photo-relink');
