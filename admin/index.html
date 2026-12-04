@@ -3678,6 +3678,13 @@ function renderItemDetail(it) {
         <div style="min-width:0"><div style="font-size:10px;color:#9aa;letter-spacing:1px;margin-bottom:3px">${it.type === 'card' ? 'CARD No.' : 'ISSUE'}</div>
           <input id="ident-issue" value="${escapeAttr(it.issue || '')}" style="width:100%;box-sizing:border-box;padding:6px 8px;background:#222;border:1px solid #444;color:#eee;border-radius:4px;font-size:13px"></div>
       </div>
+      ${it.type === 'card' ? '' : `<!-- v7.01: cover year, and "a different volume of the same title and issue". -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:100%;margin-top:8px;align-items:end">
+        <div style="min-width:0"><div style="font-size:10px;color:#9aa;letter-spacing:1px;margin-bottom:3px">COVER YEAR</div>
+          <input id="ident-year" inputmode="numeric" maxlength="4" value="${escapeAttr(((String(it.issueDate || '').match(/(19|20)\d\d/) || [])[0]) || '')}" style="width:100%;box-sizing:border-box;padding:6px 8px;background:#222;border:1px solid #444;color:#eee;border-radius:4px;font-size:13px"></div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#cde;padding-bottom:6px"><input id="ident-vol" type="checkbox" ${it.fmvVolumeYear ? 'checked disabled' : ''}> ${it.fmvVolumeYear ? 'Separate volume from ' + it.fmvVolumeYear : 'Separate volume (own FMV)'}</label>
+      </div>
+      <div style="font-size:11px;color:#888;margin-top:4px;line-height:1.4">Tick "Separate volume" on the LATER book (e.g. Space Ghost #1 2024, not 1967). Copies of this title and issue dated that year or later get their own catalogue entry and FMV curve, and stop using the earlier book's.</div>`}
       <div style="margin-top:10px;display:flex;align-items:center;gap:10px">
         <button onclick="saveIdent()" style="padding:8px 14px;background:#1f6feb;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer">Save ${it.type === 'card' ? 'Name / Number' : 'Title / Issue'}</button>
         <span id="ident-result" style="font-size:11px;color:#9aa;"></span>
@@ -3787,6 +3794,12 @@ function fmvPrintingSlug(printing) {
 }
 
 // title|issue, plus |<printing slug> for a variant or later printing.
+// v7.01: a book in a separately marked volume (Space Ghost #1 2024 vs 1967)
+// saves and clears ITS volume's curve. /api/item works out which (fmvSaveKey).
+function _fmvEditKey(it) {
+  const _slugged = it.printing && fmvPrintingSlug(it.printing);
+  return (it.fmvSaveKey && !_slugged) ? it.fmvSaveKey : _fmvKeyOf(it.title, it.issue, it.printing || '');
+}
 function _fmvKeyOf(title, issue, printing) {
   let t = (title == null ? '' : title.toString()).trim().replace(/\s+/g,' ');
   let i = (issue == null ? '' : issue.toString()).trim().replace(/^#/,'');
@@ -3936,6 +3949,7 @@ const _CAT_INT_LABELS = ['Top Pages', 'Outer Edge', 'Bottom Pages', 'Ext Top Sta
 const _CAT_RESTO_LABELS = ['UV Front', 'UV Back', 'Ext Top Staple', 'Ext Bottom Staple', 'Outer Edge', 'Interior Front', 'Interior Back', 'Interior Staples'];
 let _catAccounts = null;      // uid -> { name, email, code }
 let _catFmvKeys = null;       // Set of fmv keys that HAVE a curve
+let _catVolMap = null;        // v7.01: plain fmv key -> [start years of later volumes]
 let _catOrder = 'title';
 // 'desc' = highest grade first, which is what the first tap gives. A second
 // tap on the SAME button flips it; moving to a different button resets it.
@@ -4064,7 +4078,7 @@ function _catTitleSorted(groups) {
 // ── FMV key + "has a curve?" ───────────────────────────────────────────────
 // _fmvKeyOf is the admin-wide key builder (annual folding, Iron Man alias) — the
 // same one saveFmv() writes with, so the worklist and the editor always agree.
-function _catFmvKeyOf(g) { return _fmvKeyOf(g.title, g.issue, g.printing || ''); }
+function _catFmvKeyOf(g) { return g.volYear ? _fmvKeyOf(g.title, g.issue, '') + '|y' + g.volYear : _fmvKeyOf(g.title, g.issue, g.printing || ''); }
 function _catHasFmv(g) { return !!(_catFmvKeys && _catFmvKeys.has(_catFmvKeyOf(g))); }
 
 // ── load ───────────────────────────────────────────────────────────────────
@@ -4105,6 +4119,14 @@ async function loadCatalogue(force) {
   try {
     const k = await api('/api/fmv_bake?keys=1&category=comics');
     _catFmvKeys = new Set(k.keys || []);
+    // v7.01: separate volumes ("<title|issue>|y<year>") split an issue's copies.
+    _catVolMap = new Map();
+    for (const vk of (k.volKeys || [])) {
+      const m = /^(.*)\|y(\d{4})$/.exec(vk); if (!m) continue;
+      if (!_catVolMap.has(m[1])) _catVolMap.set(m[1], []);
+      _catVolMap.get(m[1]).push(+m[2]);
+    }
+    if (_catVolMap.size && _catRows) _catGroups = _catGroup(_catRows);
   } catch (e) { _catFmvKeys = null; console.warn('[catalogue] fmv keys unavailable:', e && e.message); }
   _catLoading = false;
   renderCatalogue();
@@ -4171,8 +4193,15 @@ function _catGroup(rows) {
     // issue had a curve, so the issue looked done.
     // base and channel printings stay in the plain title|issue group.
     const slug = fmvPrintingSlug(r.printing);
-    const k = _catNorm(r.title) + ' #' + r.issue + (slug ? ' [' + slug + ']' : '');
-    if (!m.has(k)) m.set(k, { key: k, title: r.title, issue: r.issue, printing: slug ? r.printing : '', printingSlug: slug, items: [] });
+    // v7.01: a copy dated into a separately marked volume is its own book.
+    let vy = null;
+    if (!slug && _catVolMap) {
+      const ys = _catVolMap.get(_fmvKeyOf(r.title, r.issue, ''));
+      const ry = parseInt((String(r.issueDate || '').match(/(19|20)\d\d/) || [])[0], 10);
+      if (ys && isFinite(ry)) { let b = -1; for (const y of ys) if (y <= ry && y > b) b = y; if (b >= 0) vy = b; }
+    }
+    const k = _catNorm(r.title) + ' #' + r.issue + (slug ? ' [' + slug + ']' : '') + (vy ? ' (' + vy + ')' : '');
+    if (!m.has(k)) m.set(k, { key: k, title: r.title, issue: r.issue, printing: slug ? r.printing : '', printingSlug: slug, volYear: vy, items: [] });
     m.get(k).items.push(r);
   }
   return [...m.values()].map(g => {
@@ -4388,7 +4417,7 @@ function _catRenderBooks() {
     return `<div class="cat-bk" data-k="${encodeURIComponent(g.key)}"
       style="padding:9px 11px;border-bottom:1px solid #1b1d23;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px">
       <div style="min-width:0">
-        <div style="font-size:13px;font-weight:600;color:#e6e6e6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(g.title)} <span style="color:#8a8d96">#${escapeHtml(g.issue)}</span>${g.printing ? ` <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:20px;background:#2a2410;color:#e8c860;vertical-align:1px">${escapeHtml(g.printing)}</span>` : ''}</div>
+        <div style="font-size:13px;font-weight:600;color:#e6e6e6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(g.title)} <span style="color:#8a8d96">#${escapeHtml(g.issue)}</span>${g.printing ? ` <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:20px;background:#2a2410;color:#e8c860;vertical-align:1px">${escapeHtml(g.printing)}</span>` : ''}${g.volYear ? ` <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:20px;background:#10242a;color:#7fd0ff;vertical-align:1px">${g.volYear} vol.</span>` : ''}</div>
         <div style="font-size:10px;color:#8a8d96;margin-top:1px">${g.n}× · avg
           <span style="color:#9ada7a">RG ${_catAvg(g.avgRG)}</span> ·
           <span style="color:#7ab8e8">PG ${_catAvg(g.avgPG)}</span>${g.slabs ? ' · ' + g.slabs + ' slab' : ''}</div>
@@ -4710,6 +4739,7 @@ function renderFmvEditor(it) {
     </div>`;
   }).join('');
   el.innerHTML = `<h3 class="section-h" style="margin-top:0;color:var(--accent);">FMV Tiers (${_isCardFmv ? 'PSA' : 'CGC'})</h3>
+    ${it && it.fmvVolumeYear ? `<div style="font-size:12px;color:#f0c860;margin-bottom:6px">Separate volume from ${it.fmvVolumeYear} - this curve applies only to copies dated ${it.fmvVolumeYear} or later (key ${escapeHtml(it.fmvKey || '')}).</div>` : ''}
     <div style="font-size:11px;color:#888;margin-bottom:8px;line-height:1.45">Tap any grade — including the base (top) cell — to raise it and every grade below it one tier (tap again to raise further; at 13 it cycles back). Clear to reset. Then Save.</div>
     <div style="display:flex;flex-direction:column">${rows}</div>
     <div style="display:flex;gap:8px;margin-top:10px;max-width:220px">
@@ -4735,7 +4765,7 @@ async function saveFmv() {
   }
   // Include the printing so a variant writes its OWN curve rather than
   // overwriting the original printing's.
-  const key = _fmvKeyOf(it.title, it.issue, it.printing || '');
+  const key = _fmvEditKey(it);   // v7.01: a marked volume's own key
   const _cat = _fmvCategory(it);
   try {
     if (resEl) { resEl.style.color = '#aaa'; resEl.textContent = 'Saving…'; }
@@ -4747,11 +4777,11 @@ async function saveFmv() {
 async function clearFmv() {
   const it = window._fmvItem; if (!it) return;
   const resEl = document.getElementById('fmv-result');
-  const key = _fmvKeyOf(it.title, it.issue, it.printing || '');
+  const key = _fmvEditKey(it);   // v7.01: a marked volume's own key
   const _cat = _fmvCategory(it);
   try {
     if (resEl) { resEl.style.color = '#aaa'; resEl.textContent = 'Clearing…'; }
-    await api('/api/set_fmv', { method: 'POST', body: { category: _cat, type: it.type === 'card' ? 'card' : 'comic', key, breaks: null } });
+    await api('/api/set_fmv', { method: 'POST', body: { category: _cat, type: it.type === 'card' ? 'card' : 'comic', key, breaks: /\|y\d{4}$/.test(key) ? [] : null } });   // v7.01: clearing a volume keeps its marker
     _fmvBounds = []; it.fmvManualCurve = null; renderFmvEditor(it);
     const r2 = document.getElementById('fmv-result'); if (r2) { r2.style.color = '#5c5'; r2.textContent = 'Cleared manual FMV for ' + key + '.'; }
   } catch (e) { if (resEl) { resEl.style.color = '#e85050'; resEl.textContent = 'Clear failed: ' + (e.message || e); } }
@@ -4854,9 +4884,15 @@ async function saveIdent() {
   const resEl = document.getElementById('ident-result');
   const title = titleEl ? titleEl.value : undefined;
   const issue = issueEl ? issueEl.value : undefined;
+  const yearEl = document.getElementById('ident-year'), volEl = document.getElementById('ident-vol');
+  const _y = yearEl ? yearEl.value.trim() : '';
+  const _prevY = ((String(it.issueDate || '').match(/(19|20)\d\d/) || [])[0]) || '';
+  const year = (_y && _y !== _prevY) ? _y : undefined;
+  const separateVolume = !!(volEl && volEl.checked && !volEl.disabled);
+  if (separateVolume && !/^(19|20)\d\d$/.test(_y)) { if (resEl) { resEl.style.color = '#e55'; resEl.textContent = 'Enter the cover year to mark a separate volume.'; } return; }
   if (resEl) { resEl.style.color = '#9aa'; resEl.textContent = 'Saving\u2026'; }
   try {
-    const resp = await api('/api/set_ident', { method: 'POST', body: { userId: it.uid, itemId: it.id, title: title, issue: issue } });
+    const resp = await api('/api/set_ident', { method: 'POST', body: { userId: it.uid, itemId: it.id, title: title, issue: issue, year, separateVolume, volumeYear: separateVolume ? _y : undefined } });
     if (resEl) { resEl.style.color = '#6a6'; resEl.textContent = resp.message || 'Saved.'; }
     setTimeout(() => showItem(it.uid, it.id, 'items'), 1200);
   } catch (e) {

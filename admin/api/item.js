@@ -368,13 +368,44 @@ export default async function handler(req, res) {
       const m = matchFmv(idx, item.title, item.issue, fmvGrade, item.printing, fmvYear);
       item.fmvRange = m ? fmtFmv(m) : null;
       // Manual-entry support: app-style key + current curve (static + manual override).
-      const _fk = _appFmvKey(item.title, item.issue);
+      const _baseFk = _appFmvKey(item.title, item.issue);
+      item.fmvCategory = (item.type === 'card') ? 'pokemon' : 'comics';
+      const _ov = await getFmvOverrides(db, item.fmvCategory);
+      // v7.01: a later volume of the same title|issue has its own key
+      // (mirror of index.html _fmvVolKeyFor). fmvSaveKey is what the editor writes.
+      let _volKey = null;
+      if (item.type !== 'card' && isFinite(fmvYear)) {
+        const pre = _baseFk + '|y';
+        const cands = [...Object.keys(_ov || {}), ...Object.keys((idx && idx.books) || {}), ...((idx && idx.volumeMarks) || [])]
+          .filter(k => k.startsWith(pre) && /^\d{4}$/.test(k.slice(pre.length))).map(k => +k.slice(pre.length));
+        let best = -1; for (const v of cands) if (v <= fmvYear && v > best) best = v;
+        if (best >= 0) _volKey = pre + best;
+      }
+      const _fk = _volKey || _baseFk;
       item.fmvKey = _fk;
+      item.fmvSaveKey = _volKey;               // null -> the editor builds its own key
+      item.fmvVolumeYear = _volKey ? +_volKey.slice(-4) : null;
       let _sc = (idx && idx.books) ? idx.books[_fk] : null;
       if (typeof _sc === 'number' && idx.curves) _sc = idx.curves[_sc];
       item.fmvCurve = Array.isArray(_sc) ? _sc : null;
-      item.fmvCategory = (item.type === 'card') ? 'pokemon' : 'comics';
-      const _ov = await getFmvOverrides(db, item.fmvCategory);
+      if (_volKey) {
+        // The range above was read off the PLAIN key. A marked volume prices
+        // from its own curve (manual first), else the 1991+ blanket, else none.
+        const _man = (_ov && Array.isArray(_ov[_volKey]) && _ov[_volKey].length) ? _ov[_volKey].map(o => Array.isArray(o) ? o : [o.g, o.t]) : null;
+        const _vb = _man || item.fmvCurve;
+        const _g = parseFloat(fmvGrade);
+        let _m = null;
+        if (isFinite(_g) && idx && idx.tiers) {
+          if (Array.isArray(_vb) && _vb.length) {
+            let _t = _vb[0][1]; for (const b of _vb) { if (_g >= b[0]) _t = b[1]; else break; }
+            const _r = idx.tiers[String(_t)]; if (_r) _m = { tier: _t, low: _r[0], high: _r[1] };
+          } else if (fmvYear >= 1991 && idx.tiers['1']) {
+            const _bt = (_g >= 9.8 && idx.tiers['2']) ? '2' : '1'; const _r = idx.tiers[_bt];
+            _m = { tier: +_bt, low: _r[0], high: _r[1] };
+          }
+        }
+        item.fmvRange = _m ? fmtFmv(_m) : null;
+      }
       item.fmvManualCurve = (_ov && Array.isArray(_ov[_fk])) ? _ov[_fk].map(o => Array.isArray(o) ? o : [o.g, o.t]) : null;
       // Card static price index (fmv_pokemon.json etc.) isn't wired yet, so no $ ranges for cards.
       item.fmvTiers = (item.type === 'card') ? null : ((idx && idx.tiers) || null);

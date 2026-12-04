@@ -16,6 +16,19 @@ function parseServiceAccount() {
   return JSON.parse(raw);
 }
 
+// App-identical FMV key (mirror of index.html _fmvKeyOf / admin/api/item.js).
+function _appFmvKey(title, issue) {
+  let t = (title == null ? '' : title.toString()).trim().replace(/\s+/g,' ');
+  let i = (issue == null ? '' : issue.toString()).trim().replace(/^#/,'');
+  const titleHasAnnual = /\bannual\b/i.test(t);
+  const mA = i.match(/^\s*(?:annual|ann\.?)\s*#?\s*0*(\d+)\s*$/i);
+  const mB = i.match(/^\s*A\s*0*(\d+)\s*$/i);
+  if (titleHasAnnual) { t = t.replace(/\bannual\b/ig,'').replace(/\s+/g,' ').trim(); const num = mA ? mA[1] : (mB ? mB[1] : i.replace(/^0+(\d)/,'$1')); i = 'A'+num; }
+  else if (mA) { i = 'A'+mA[1]; } else if (mB) { i = 'A'+mB[1]; } else { i = i.replace(/^0+(\d)/,'$1'); }
+  t = t.replace(/^invincible\s+iron\s+man\b/i,'Iron Man');
+  return t.trim().replace(/\s+/g,' ').replace(/^The\s+/i,'').toLowerCase() + '|' + i;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -49,12 +62,13 @@ export default async function handler(req, res) {
     // from labelDetected, so Matt sets it by hand. Folded in here rather than as a
     // new function; the admin project is near its serverless cap.
     const { userId, itemId, title, issue, cardNumber,
-            truthGraded, truthGrade, truthService } = req.body || {};
+            truthGraded, truthGrade, truthService,
+            year, separateVolume, volumeYear } = req.body || {};
     if (!userId || !itemId) {
       return res.status(400).json({ error: 'Missing userId or itemId' });
     }
     const _hasTruth = (truthGraded != null || truthGrade != null || truthService != null);
-    if (title == null && issue == null && cardNumber == null && !_hasTruth) {
+    if (title == null && issue == null && cardNumber == null && !_hasTruth && year == null && !separateVolume) {
       return res.status(400).json({ error: 'Nothing to update' });
     }
 
@@ -98,7 +112,35 @@ export default async function handler(req, res) {
       if (num != null) upd['cardData.cardIdentification.number'] = String(num);
     }
 
+    // v7.01: COVER YEAR. Replaces the year inside issueDate ("Jan 1967" ->
+    // "Jan 2024"), or sets it when there was none. The FMV volume model and the
+    // catalogue both read the year from here.
+    const prevDate = (data.comicData && data.comicData.issueDate) || data.issueDate || '';
+    let newDate = null;
+    if (year != null && !isCard) {
+      const y = String(year).trim();
+      if (!/^(19|20)\d\d$/.test(y)) return res.status(400).json({ error: 'Year must be 4 digits, 1900-2099' });
+      newDate = /(19|20)\d\d/.test(prevDate) ? prevDate.replace(/(19|20)\d\d/, y) : y;
+      if (isV3) upd['comicData.issueDate'] = newDate; else upd.issueDate = newDate;
+    }
+
     await itemRef.update(upd);
+
+    // v7.01: SEPARATE VOLUME. An empty override on "<title|issue>|y<year>" in
+    // fmv_dashboard/comics marks a later volume: copies dated that year or later
+    // stop using the plain key's curve (index.html _fmvVolKeyFor). Never
+    // overwrites a curve already saved on that key.
+    let volMsg = '';
+    if (separateVolume && !isCard) {
+      const vy = String(volumeYear || year || '').trim();
+      if (!/^(19|20)\d\d$/.test(vy)) return res.status(400).json({ error: 'separateVolume needs a 4-digit year' });
+      const vKey = _appFmvKey(title != null ? title : prevTitle, issue != null ? issue : prevIssue) + '|y' + vy;
+      const dRef = db.doc('fmv_dashboard/comics');
+      const dSnap = await dRef.get();
+      const cur = dSnap.exists ? (dSnap.data() || {}) : {};
+      if (!Array.isArray(cur[vKey])) await dRef.set({ [vKey]: [] }, { merge: true });
+      volMsg = ` · separate volume ${vKey}`;
+    }
 
     // S21 cover-index: teach the corrected issue number to this cover's
     // fingerprint so future identical covers auto-number correctly. Comics only
@@ -124,7 +166,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       success: true,
-      message: `Saved${title != null ? ` · title "${prevTitle}" → "${title}"` : ''}${issue != null ? ` · ${isCard ? 'no.' : 'issue'} "${prevIssue}" → "${issue}"` : ''}`
+      message: `Saved${title != null ? ` · title "${prevTitle}" → "${title}"` : ''}${issue != null ? ` · ${isCard ? 'no.' : 'issue'} "${prevIssue}" → "${issue}"` : ''}${newDate != null ? ` · date "${prevDate}" → "${newDate}"` : ''}${volMsg}`
     });
   } catch (e) {
     return res.status(500).json({ error: e.message || 'Internal error' });

@@ -911,6 +911,13 @@ onAuthStateChanged(auth, async user => {
     /* v6.73, Matt: the Print Label thumbnail sits on the RIGHT, so the tight
        side padding moves to the right with it. */
     .rg-btn.btn-with-thumb.btn-thumb-right { padding: 6px 7px 6px 14px; }
+    /* v7.01: the double-height Summary Image button. Its thumbnail fills the
+       button's height (two rows of buttons and the gap between them), keeping
+       the export's 1080x2025 proportion. */
+    .rg-btn.btn-with-thumb.btn-summary-tall { align-self: stretch; height: 100%; padding: 7px 14px 7px 8px; }
+    .rg-btn.btn-with-thumb .action-btn-thumb.action-btn-thumb-tall { width: 46px; height: 86px; border-radius: 4px; }
+    /* The label thumbnail is a box print-label.js draws into (absolute inside). */
+    .rg-btn.btn-with-thumb .detail-label-slot { position: relative; overflow: hidden; display: block; background: #ffffff; font-style: normal; }
     .btn-topbar.btn-grade .grade-btn-thumb {
       width: 30px; height: 44px; object-fit: cover;
       border-radius: 4px; flex-shrink: 0;
@@ -950,6 +957,9 @@ onAuthStateChanged(auth, async user => {
       box-shadow: 0 -2px 10px rgba(40,30,10,0.06);
     }
     #bottom-bar.kb-hidden { display: none !important; }
+    /* v7.01, Matt: in Detail and Edit the bar holds only Back and Edit/Save.
+       Both get wider to the RIGHT; Back's left edge stays where it was. */
+    #bottom-bar.bb-entry { grid-template-columns: 1.3fr 1.3fr 0.7fr 0.7fr; }
     /* v6.78: and while an assessment's scan stage is up - it is see-through at
        the bottom, and the bar showed under the COMPLETE button. */
     body:has(.rg-scan-stage) #bottom-bar { display: none !important; }
@@ -2577,7 +2587,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.00";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.01";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2588,7 +2598,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.00");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.01");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -3074,6 +3084,30 @@ let _fmvOverrides = {};  // manual FMV curves keyed by _fmvKeyOf, merged over th
 let _fmvCardIndex = null;      // fmv_pokemon.json
 let _fmvCardOverrides = {};    // fmv_dashboard/pokemon manual overrides
 
+// v7.01: SEPARATE VOLUMES. The same title|issue can be two different books
+// (Space Ghost #1, 1967 and 2024). Admin marks a later volume with a key
+// "<title|issue>|y<first year>" in fmv_dashboard/comics - a curve of its own,
+// or an empty marker meaning "its own book, no curve yet". A book belongs to
+// the volume with the latest start year at or before its cover year; a book
+// older than every marker stays on the plain key. A book in a marked volume
+// NEVER falls back to the plain key's curve - that fallback was the bug.
+let _fmvVolMap = null, _fmvVolOvSrc = null, _fmvVolIdxSrc = null;
+function _fmvVolKeyFor(key, year) {
+  const y = parseInt(year, 10);
+  if (!isFinite(y)) return null;
+  if (_fmvVolMap === null || _fmvVolOvSrc !== _fmvOverrides || _fmvVolIdxSrc !== _fmvIndex) {
+    _fmvVolMap = new Map(); _fmvVolOvSrc = _fmvOverrides; _fmvVolIdxSrc = _fmvIndex;
+    const add = k => { const m = /^(.*)\|y(\d{4})$/.exec(k); if (!m) return; if (!_fmvVolMap.has(m[1])) _fmvVolMap.set(m[1], []); _fmvVolMap.get(m[1]).push(+m[2]); };
+    Object.keys(_fmvOverrides || {}).forEach(add);
+    if (_fmvIndex && _fmvIndex.books) Object.keys(_fmvIndex.books).forEach(add);
+    if (_fmvIndex && Array.isArray(_fmvIndex.volumeMarks)) _fmvIndex.volumeMarks.forEach(add);
+  }
+  const ys = _fmvVolMap.get(key);
+  if (!ys) return null;
+  let best = -1;
+  for (const v of ys) if (v <= y && v > best) best = v;
+  return best >= 0 ? key + "|y" + best : null;
+}
 window.matchFMV = function matchFMV(title, issue, grade, printing, year) {
   if (!_fmvIndex || !_fmvIndex.books) return null;
   // The index is keyed title|issue and its values are for the ORIGINAL printing
@@ -3113,7 +3147,9 @@ window.matchFMV = function matchFMV(title, issue, grade, printing, year) {
     }
     return null;
   }
-  const key = _fmvKeyOf(title, issue);
+  const _baseKey = _fmvKeyOf(title, issue);
+  const _volKey = _fmvVolKeyFor(_baseKey, year);   // v7.01: a later volume's own key
+  const key = _volKey || _baseKey;
   // Manual dashboard FMV wins over the static index for this key.
   const _ov = _fmvOverrides && _fmvOverrides[key];
   if (Array.isArray(_ov) && _ov.length) {
@@ -3129,7 +3165,7 @@ window.matchFMV = function matchFMV(title, issue, grade, printing, year) {
   // year range contains the book's cover year. No year or no matching volume ->
   // no curve (fall through to blanket/null) rather than guessing the wrong era's
   // value. This generalizes the old single-boundary volumeGuards.
-  const _vols = _fmvIndex.volumes && _fmvIndex.volumes[key];
+  const _vols = _volKey ? null : (_fmvIndex.volumes && _fmvIndex.volumes[key]);
   if (Array.isArray(_vols) && _vols.length) {
     const _vy = parseInt(year, 10);
     let _ci = null;
@@ -5742,6 +5778,7 @@ function renderBottomBar() {
     const labelOk = !!(it && it.roboGrade && it.type !== "card" && !isSample);
     const saveOff = !(formData && formData.title && formData.title.trim());
     const key = [view, graded, n, on, it ? it.id : "", labelOk, isSample, isEdit ? saveOff : "", isEdit && formData ? !!formData.id : ""].join("|");
+    { const _bar = document.getElementById("bottom-bar"); if (_bar) _bar.classList.toggle("bb-entry", view !== "list"); }
     if (key !== _bbKey) {
       _bbKey = key;
       if (view === "list") {
@@ -5767,8 +5804,11 @@ function renderBottomBar() {
         // of Edit, not of PRINT. v6.85: PRINT LABEL in both views, two lines,
         // one size (SINGLE/SHEET at two sizes looked wrong either way).
         c[2].innerHTML = "";
-        // v6.84, Matt: shown only when it can be used - not greyed in Edit.
-        c[3].innerHTML = (!isEdit && labelOk) ? `<button type="button" id="bb-print-go" onclick="printLabel('${id}')"><span>PRINT<br>LABEL</span></button>` : "";
+        // v7.01, Matt: Print Label is off the bar in Detail - it was too
+        // prominent for something many people never use - and back in the
+        // Detail button block (with its label thumbnail). Back and Edit take
+        // the room (CSS: #bottom-bar.bb-entry).
+        c[3].innerHTML = "";
         _bbThumbKey = "";
       }
     }
@@ -8410,7 +8450,12 @@ function showDetail(id) {
     // and gets the Avery-positioned PDF that flow already produces.
     // v6.78: Print Label is gone from here - the bottom bar carries the label
     // thumbnail and PRINT. With Give off, Summary Image pairs with Complain.
-    html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">\n      <button class="rg-btn rg-btn-action rg-btn-md btn-with-thumb" id="export-summary-btn" onclick="exportSummaryImage('${esc(selected.id)}')"><img src="assets/Summary_Image_Placeholder.png" alt="" decoding="async" class="action-btn-thumb"><span>Summary<br>Image</span></button>\n      ${_complainBtn}\n    </div>`;
+    // v7.01, Matt: Summary Image is TWO rows tall, with a real thumbnail of
+    // this book's summary (drawn after the view is up - _detailBtnThumbs), and
+    // Print Label is back here (off the bottom bar) with the real Square label
+    // on its right edge. Rows: [View Link | Share] (public only), then
+    // [Summary Image | Print Label] / [Summary Image | Complain].
+    html += `<div class="detail-btn-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">\n      <button class="rg-btn rg-btn-action rg-btn-md btn-with-thumb btn-summary-tall" id="export-summary-btn" onclick="exportSummaryImage('${esc(selected.id)}')" style="grid-row:1 / span 2"><img src="assets/Summary_Image_Placeholder.png" alt="" decoding="async" class="action-btn-thumb action-btn-thumb-tall" id="summary-btn-thumb"><span>Summary<br>Image</span></button>\n      <button class="rg-btn rg-btn-action rg-btn-md btn-with-thumb btn-thumb-right" id="detail-print-btn" onclick="printLabel('${esc(selected.id)}')"><span>Print<br>Label</span><i class="action-btn-thumb action-btn-thumb-sq detail-label-slot" id="detail-label-slot"></i></button>\n      ${_complainBtn}\n    </div>`;
     _complainBtn = "";
   }
   // Give | Complain row: Give is off (above), so only Complain can be left
@@ -8428,6 +8473,42 @@ function showDetail(id) {
   _ebayAsksScan();
   _reviewMaybeAsk();
   renderBottomBar();
+  _detailBtnThumbs(selected);
+}
+
+// v7.01: the two thumbnails in the Detail button block. Both are drawn from
+// THIS book after the view is on screen, so opening Detail is never slower:
+//   - Print Label: the real Square label (print-label.js renderLabelThumb).
+//   - Summary Image: this book's real Summary Image, rendered once, shrunk,
+//     and kept in memory per book + grade, so it is drawn once per session.
+const _sumThumbCache = new Map();
+function _detailBtnThumbs(item) {
+  if (!item || !item.roboGrade || item.type === "card" || item._isSample) return;
+  const id = item.id;
+  const slot = document.getElementById("detail-label-slot");
+  if (slot) _preloadLabelModule().then(m => m.renderLabelThumb && m.renderLabelThumb(slot, item, { mono: true })).catch(() => {});
+  const key = id + "|" + (item.roboGradeId || "") + "|" + ((item.roboGrade && item.roboGrade.score) || "") + "|" + (item.predictedGrade || "") + "|" + ((item.images && item.images[0] && (item.images[0].url || item.images[0])) || "");
+  const put = (src) => { const im = document.getElementById("summary-btn-thumb"); if (im && selected && selected.id === id) im.src = src; };
+  if (_sumThumbCache.has(key)) { put(_sumThumbCache.get(key)); return; }
+  setTimeout(async () => {
+    if (!selected || selected.id !== id || view !== "detail") return;
+    try {
+      await _exEnsureFonts();
+      const big = await _exRenderSummary(item);
+      // 3x the on-screen width, so it stays sharp on a retina screen.
+      const W = 144, H = Math.round(W * big.height / big.width);
+      const c = document.createElement("canvas"); c.width = W; c.height = H;
+      const cx = c.getContext("2d"); cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = "high";
+      // two steps down from 1080 wide, which keeps the small text legible
+      const mid = document.createElement("canvas"); mid.width = W * 2; mid.height = H * 2;
+      const mx = mid.getContext("2d"); mx.imageSmoothingEnabled = true; mx.imageSmoothingQuality = "high";
+      mx.drawImage(big, 0, 0, mid.width, mid.height);
+      cx.drawImage(mid, 0, 0, W, H);
+      const url = c.toDataURL("image/jpeg", 0.85);
+      _sumThumbCache.set(key, url);
+      put(url);
+    } catch (e) { console.warn("[summary thumb] kept the placeholder:", e && e.message); }
+  }, 350);
 }
 
 window.forceImgReflow = function(imgEl) {
@@ -8985,7 +9066,10 @@ function _lbComicDefectsHTML(item, idx) {
   const _isPQ = d => /^page\s*quality$/i.test(String(d.type || ""));
   // Show the page-quality designation as an interior line UNLESS it is White
   // (White = perfect, not worth noting). Below White, it IS worth showing.
-  const list = Array.isArray(rg.defects) ? rg.defects.filter(d => String(d.category || "") === cat && !(_isPQ(d) && _pqWhite)) : [];
+  // v7.01: a staple defect always shows on the Spine view, whatever category
+  // the grader filed it under (Interior, usually).
+  const _staple = d => cat === "Spine" && String(d.category || "") !== "Spine" && /\bstaples?\b/i.test(String(d.type || "") + " " + String(d.location || ""));
+  const list = Array.isArray(rg.defects) ? rg.defects.filter(d => (String(d.category || "") === cat || _staple(d)) && !(_isPQ(d) && _pqWhite)) : [];
   const rows = list.map(d => {
     if (_isPQ(d)) return _lbRow((rg.pageQuality || "Page quality") + " pages", null);
     let t = d.type || "Defect";
@@ -8994,6 +9078,67 @@ function _lbComicDefectsHTML(item, idx) {
     return _lbRow(t, d.severity);
   }).join("");
   return _lbBox(cat + " defects", rows);
+}
+// v7.01, Matt: the defect box on the CLOSE-UPS too, not only the four Main
+// photos. Each close-up shows the defects whose LOCATION puts them in that
+// photo; a close-up with none of its own shows no box (its "no defects" would
+// read as a verdict on the whole book, which it is not).
+//   Interior Front / Back   interior defects on the inside front / back cover
+//   corner macros           FRONT-cover defects in that quadrant
+//   Ext Top / Bottom Staple staple defects at that staple (either, if neither
+//   Interior Staples        is named); every staple defect also shows on the
+//                           interior staple shot and, as before, on Spine
+//   Top / Outer / Bottom    defects on that edge
+//   edge shots
+const _LB_CORNER_RE = [
+  [/\b(top|upper)[\s-]*left\b|\bleft[\s-]*(top|upper)\b/i, "Top-left corner"],
+  [/\b(top|upper)[\s-]*right\b|\bright[\s-]*(top|upper)\b/i, "Top-right corner"],
+  [/\b(bottom|lower)[\s-]*left\b|\bleft[\s-]*(bottom|lower)\b/i, "Bottom-left corner"],
+  [/\b(bottom|lower)[\s-]*right\b|\bright[\s-]*(bottom|lower)\b/i, "Bottom-right corner"]
+];
+const _LB_IFC_RE = /\b(inside|interior|inner)[\s-]+front\b|\bfront[\s-]+(inside|interior|inner)\b|\bifc\b/i;
+const _LB_IBC_RE = /\b(inside|interior|inner)[\s-]+back\b|\bback[\s-]+(inside|interior|inner)\b|\bibc\b/i;
+const _LB_STAPLE_RE = /\bstaples?\b/i;
+function _lbDefRowsFor(item, test) {
+  const rg = item.roboGrade || {};
+  const list = (Array.isArray(rg.defects) ? rg.defects : []).filter(d => !/^page\s*quality$/i.test(String(d.type || "")) && test(d, String(d.location || ""), String(d.type || "") + " " + String(d.location || "")));
+  return list.map(d => {
+    let t = d.type || "Defect";
+    if (d.location && d.location !== "N/A") t += " — " + d.location;
+    if (d.colorBreaking) t += " (color-breaking)";
+    return _lbRow(t, d.severity);
+  }).join("");
+}
+function _lbCloseupDefectsHTML(item, g, gi) {
+  let head = "", rows = "";
+  const nCorner = (item.cornerImages || []).length;
+  if (g === "deep" && gi != null && gi < nCorner) {
+    const c = _LB_CORNER_RE[gi];
+    if (!c) return "";
+    head = c[1] + " defects";
+    rows = _lbDefRowsFor(item, (d, loc) => String(d.category || "") === "Front" && c[0].test(loc));
+  } else if (g === "deep" && gi != null && gi >= nCorner) {
+    const back = (gi - nCorner) === 1;
+    head = (back ? "Interior back" : "Interior front") + " defects";
+    rows = _lbDefRowsFor(item, (d, loc) => (back ? _LB_IBC_RE : _LB_IFC_RE).test(loc));
+  } else if (g === "full" && gi != null) {
+    const key = (FULL_SLOTS[gi] || {}).key;
+    if (key === "top_pages") { head = "Top edge defects"; rows = _lbDefRowsFor(item, (d, loc) => /\btop\s+edge\b/i.test(loc)); }
+    else if (key === "outer_edge") { head = "Outer edge defects"; rows = _lbDefRowsFor(item, (d, loc) => /\b(outer|right)\s+edge\b/i.test(loc)); }
+    else if (key === "bottom_pages") { head = "Bottom edge defects"; rows = _lbDefRowsFor(item, (d, loc) => /\bbottom\s+edge\b/i.test(loc)); }
+    else if (key === "exterior_top_staple" || key === "exterior_bottom_staple") {
+      const top = key === "exterior_top_staple";
+      head = (top ? "Top" : "Bottom") + " staple defects";
+      rows = _lbDefRowsFor(item, (d, loc, both) => {
+        if (!_LB_STAPLE_RE.test(both)) return false;
+        const saysTop = /\b(top|upper)\b/i.test(loc), saysBottom = /\b(bottom|lower)\b/i.test(loc);
+        if (!saysTop && !saysBottom) return true;          // staple not named: both close-ups
+        return top ? saysTop : saysBottom;
+      });
+    }
+    else if (key === "interior_staple") { head = "Staple defects"; rows = _lbDefRowsFor(item, (d, loc, both) => _LB_STAPLE_RE.test(both)); }
+  }
+  return rows ? _lbBox(head, rows) : "";
 }
 function _lbCardDefectsHTML(item, idx) {
   const cd = (item.cardData && item.cardData.robograde) || {};
@@ -9034,6 +9179,8 @@ function _lbRenderDefects() {
   const _di = (_el && typeof _el === "object") ? _el.d : _lbIdx;
   if (ctx && ctx.item && _di != null && _di >= 0 && _di <= 3) {
     html = (ctx.item.type === "card") ? _lbCardDefectsHTML(ctx.item, _di) : _lbComicDefectsHTML(ctx.item, _di);
+  } else if (ctx && ctx.item && ctx.item.type !== "card" && _el && typeof _el === "object" && _el.g) {
+    html = _lbCloseupDefectsHTML(ctx.item, _el.g, _el.gi);   // v7.01
   }
   def.innerHTML = html;
   def.style.display = html ? "block" : "none";
@@ -10298,7 +10445,9 @@ function _exDrawProvBox(ctx, item, x, y, w, h) {
     ctx.fillStyle = "#7aa838"; ctx.font = `700 ${P(9)}px ${F_MONO}`;
     ctx.fillText(lbl, x + w / 2, top + P(9));
     ctx.fillStyle = "#b8d820";
-    ctx.fillText(_exFit(ctx, val, w - P(12), P(13), P(9), "400", F_MONO), x + w / 2, top + P(26));
+    // v7.01, Matt: the 400-weight value was too thin to read on a printed
+    // thermal label (thin black on the box's grey). Bold in both renders.
+    ctx.fillText(_exFit(ctx, val, w - P(12), P(13), P(9), "700", F_MONO), x + w / 2, top + P(26));
     top += pairH + between;
   });
   ctx.textAlign = "left";
@@ -10379,7 +10528,7 @@ function _exDrawGradeStack(ctx, f, x, y, w, h) {
     let px = P(13), lbl = f.pageQuality;
     while (px > P(8)) { ctx.font = `600 ${px}px ${F_COND}`; if (ctx.measureText(lbl).width <= w - P(20)) break; px -= 1; }
     const pw = Math.min(w - P(8), ctx.measureText(lbl).width + P(20));
-    ctx._exKeep.push({ x: cx - pw / 2, y: cy, w: pw, h: pqH, r: P(8) });
+    ctx._exKeep.push({ x: cx - pw / 2, y: cy, w: pw, h: pqH, r: P(8), pq: true });
     ctx.fillStyle = pq.bg;
     _exRoundRect(ctx, cx - pw / 2, cy, pw, pqH, P(8)); ctx.fill();
     ctx.fillStyle = pq.text; ctx.font = `600 ${px}px ${F_COND}`;
@@ -10636,6 +10785,10 @@ function _exThermalPass(c, ctx, g) {
   ctx.lineWidth = P(0.75);
   ctx.strokeRect(g.paper[0], g.paper[1], g.paper[2], g.paper[3]);
   g.photos.forEach(p => { rr(p[0], p[1], p[2], p[3], P(6)); ctx.stroke(); });
+  // v7.01, Matt: a heavier outline on the Page Quality pill - its tinted fill
+  // greys out on a thermal print and the pill lost its edge.
+  ctx.lineWidth = P(2.25);
+  (g.keep || []).filter(k => k.pq).forEach(k => { rr(k.x, k.y, k.w, k.h, k.r); ctx.stroke(); });
   // the outer card edge, so the label has a border to trim to
   ctx.lineWidth = P(1); rr(P(0.5), P(0.5), c.width - P(1), c.height - P(1), EX_RADIUS); ctx.stroke();
 }
@@ -16120,7 +16273,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.00"),
+      appVersion: (window.RG_GRADING_VERSION || "7.01"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -17994,19 +18147,21 @@ function renderFullSlotGrid(interior, opts) {
   const _need = new Set(fullRequiredKeys(_item));
   let html = '';
   if (_need.has('interior_staple')) {
-    html += `<div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:6px;margin-top:6px;aspect-ratio:1 / 1">`
+    // v7.01, Matt: the block is 4:3 (was 1:1), so each exterior staple is 4:3
+    // (was 1:1) and Interior Staples, two rows tall, is 2:3 (was ~1:2).
+    html += `<div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:6px;margin-top:6px;aspect-ratio:4 / 3">`
       + cell('exterior_top_staple', null, { fill: true, extra: 'grid-column:1;grid-row:1' })
       + cell('interior_staple', null, { fill: true, extra: 'grid-column:2;grid-row:1 / span 2' })
       + cell('exterior_bottom_staple', null, { fill: true, extra: 'grid-column:1;grid-row:2' })
       + `</div>`;
   } else if (_need.has('exterior_top_staple')) {
-    html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;aspect-ratio:2 / 1">`
+    html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;aspect-ratio:8 / 3">`   // v7.01: two 4:3 cells (were 1:1)
       + cell('exterior_top_staple', null, { fill: true })
       + cell('exterior_bottom_staple', null, { fill: true })
       + `</div>`;
   }
   html += `<div style="margin-top:6px">${cell('top_pages', '4 / 1', { strip: true })}</div>`;
-  html += `<div style="margin-top:6px">${cell('outer_edge', '2.4 / 1', { strip: true })}</div>`;
+  html += `<div style="margin-top:6px">${cell('outer_edge', '4 / 1', { strip: true })}</div>`;   // v7.01: same as Top/Bottom Pages (was 2.4:1)
   html += `<div style="margin-top:6px">${cell('bottom_pages', '4 / 1', { strip: true })}</div>`;
   return html;
 }

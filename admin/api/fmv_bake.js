@@ -45,12 +45,17 @@ export default async function handler(req, res) {
       const kdb = getFirestore();
       const ksnap = await kdb.doc('fmv_dashboard/' + cat).get();
       const kov = ksnap.exists ? (ksnap.data() || {}) : {};
+      // v7.01: an EMPTY override is a volume marker ("<title|issue>|y<year>":
+      // its own book, no curve yet) - it does not count as having a curve.
       const keys = new Set([
         ...Object.keys(kbase.books || {}),
         ...Object.keys(kbase.volumes || {}),
-        ...Object.keys(kov),
+        ...Object.keys(kov).filter(k => Array.isArray(kov[k]) && kov[k].length),
       ]);
-      return res.status(200).json({ category: cat, keys: [...keys], manual: Object.keys(kov).length });
+      const volKeys = new Set([
+        ...Object.keys(kbase.books || {}), ...(kbase.volumeMarks || []), ...Object.keys(kov),
+      ].filter(k => /\|y\d{4}$/.test(k)));
+      return res.status(200).json({ category: cat, keys: [...keys], volKeys: [...volKeys], manual: Object.keys(kov).length });
     }
 
     // A category that has never been baked yet has no static file — start from an
@@ -89,6 +94,14 @@ export default async function handler(req, res) {
       }
     }
     let merged = 0;
+    // v7.01: volume markers (empty overrides on "...|y<year>" keys) are carried
+    // into the file as volumeMarks, so a bake that clears the overrides keeps
+    // the volumes apart.
+    base.volumeMarks = Array.isArray(base.volumeMarks) ? base.volumeMarks : [];
+    for (const k of Object.keys(ov)) {
+      if (/\|y\d{4}$/.test(k) && Array.isArray(ov[k]) && !ov[k].length && !base.volumeMarks.includes(k)) base.volumeMarks.push(k);
+    }
+    base.volumeMarks.sort();
     for (const k of Object.keys(ov)) {
       let breaks = ov[k];
       if (!Array.isArray(breaks) || !breaks.length) continue;
