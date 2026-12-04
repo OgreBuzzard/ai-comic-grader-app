@@ -8,7 +8,8 @@
 //
 //   GET  { uid, id }                    -> doc state + the files in Storage
 //   POST { uid, id, action: 'relink' }  -> put Storage photos back into any
-//                                          EMPTY photo field (never overwrites)
+//                                          EMPTY photo field, or one whose
+//                                          stored URLs ALL point at missing files
 
 import crypto from 'node:crypto';
 
@@ -85,12 +86,31 @@ export default async function handler(req, res) {
       tok = String(tok).split(',')[0];
       return `https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o/${encodeURIComponent(f.name)}?alt=media&token=${tok}`;
     };
+    // v6.98b: where each stored photo URL actually points, and whether that
+    // file exists. A record can hold 4 URLs that all point at nothing.
+    const fileNames = new Set(files.map(f => f.name));
+    const pathOf = (x) => {
+      const u = typeof x === 'string' ? x : (x && x.url);
+      const m = u && String(u).match(/\/o\/([^?]+)/);
+      return m ? decodeURIComponent(m[1]) : null;
+    };
+    const entryState = async (x) => {
+      const path = pathOf(x);
+      if (!path) return { path: null, exists: false };
+      if (fileNames.has(path)) return { path, exists: true, here: true };
+      try { const [ok] = await bucket.file(path).exists(); return { path, exists: !!ok, here: false }; }
+      catch (e) { return { path, exists: null, here: false }; }
+    };
     const fieldCount = k => (Array.isArray(it[k]) ? it[k].filter(x => x && (typeof x === 'string' || x.url)).length : 0);
 
     if (action === 'relink') {
       const upd = {}, done = [];
       for (const [field, slots] of Object.entries(GROUPS)) {
-        if (fieldCount(field) > 0) continue;                       // never overwrite
+        if (fieldCount(field) > 0) {
+          // Only replace a field whose stored photos ALL point at missing files.
+          const st = await Promise.all((it[field] || []).filter(Boolean).map(entryState));
+          if (!st.length || st.some(e => e.exists !== false)) continue;
+        }
         const have = slots.filter(s => bySlot[s]);
         if (!have.length) continue;
         const urls = [];
@@ -119,6 +139,8 @@ export default async function handler(req, res) {
       provisionalSave: it.provisionalSave === true,
       client: { platform: it.clientPlatform || null, appVersion: it.clientAppVersion || null, savedAt: it.clientSavedAt || null },
       fields: Object.fromEntries(Object.keys(GROUPS).map(k => [k, fieldCount(k)])),
+      entries: Object.fromEntries(await Promise.all(Object.keys(GROUPS).map(async k =>
+        [k, await Promise.all((Array.isArray(it[k]) ? it[k] : []).filter(Boolean).map(entryState))]))),
       files: files.map(f => ({ slot: f.name.split('/').pop(), size: Number(f.metadata && f.metadata.size) || null, updated: (f.metadata && f.metadata.updated) || null }))
     });
   } catch (e) {
