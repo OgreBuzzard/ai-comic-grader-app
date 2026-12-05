@@ -30,6 +30,7 @@
 //   phase 4 (confirming)    — model has emitted revised roboGrade
 //
 // =============================================================================
+import { findPrintingCheck, runPrintingCheck, applyPrintingCheck } from '../lib/printing_checks.js';
 import { ROBOGRADE_VERSION, GRADING_EPOCH } from '../lib/version.js';
 import { PRIMARY_MODEL, ratesFor, costOf } from '../lib/model.js';
 import { anthropicWithRetry } from '../lib/anthropic_retry.js';
@@ -213,6 +214,7 @@ export default async function handler(req, res) {
   let _creditDebited = false;
   let _creditsRemaining = null;
   let _unlimitedCov = null;
+  let _printingCheckCost = 0, _printingCheckMs = 0;   // v7.02: lib/printing_checks.js
   try {
     const _r = await reserveCredit(await getCreditDb(), _deepUid, {
       cost: _CREDIT_COST,
@@ -987,6 +989,34 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
     }
     phaseDelta('primaryParseMs', _primaryParseStart);
 
+    // v7.02: PRINTING CHECK with the INSIDE COVERS (lib/printing_checks.js).
+    // The Main pass checked the outside; the Deep's interior-cover photos carry
+    // the printed answer ("SECOND PRINTING / JUNE, 1984" on TMNT #1). Only
+    // when those photos were sent, and only for a book with a check.
+    try {
+      const _ia = initialAssessment || {};
+      const _pcYear = (() => { const _m = String(_ia.issueDate || '').match(/(?:19|20)\d{2}/); return _m ? Number(_m[0]) : null; })();
+      const _pc = (!isRestoration && hasInteriorCovers && parsed && !_ia.labelDetected)
+        ? findPrintingCheck({ title: _ia.title, issue: _ia.issue != null ? _ia.issue : issueNumber, year: _pcYear, publisher: _ia.publisher }) : null;
+      if (_pc) {
+        const _pcImgs = [
+          { label: 'FRONT COVER', block: frontCover ? toImageBlock(frontCover) : null },
+          { label: 'INSIDE FRONT COVER + first page', block: interiorCoverBlocks[0] },
+          { label: 'last page + INSIDE BACK COVER', block: interiorCoverBlocks[1] }
+        ].filter(x => x.block);
+        const _pr = await runPrintingCheck(_pc, _pcImgs, apiKey);
+        if (_pr) {
+          _printingCheckCost = _pr.costUsd || 0; _printingCheckMs = _pr.ms || 0;
+          applyPrintingCheck(parsed, _pr);
+          if (_pr.evidence && _pr.verdict !== 'error' && _pr.verdict !== 'unsure') {
+            const _say = { '1st': 'reads as a 1st printing', '2nd': 'reads as a 2nd printing', '3rd': 'reads as a 3rd printing', counterfeit: 'shows signs of a counterfeit' }[_pr.verdict] || '';
+            if (_say) parsed.deepAssessment = String(parsed.deepAssessment || '').trim() + (parsed.deepAssessment ? ' ' : '') + 'Printing check: this copy ' + _say + '. ' + _pr.evidence;
+          }
+          console.log('[printing-check:deep]', _pc.id, _pr.verdict, _pr.confidence || '', '->', JSON.stringify(parsed.printing || ''));
+        }
+      }
+    } catch (e) { console.warn('[printing-check:deep] skipped:', (e && e.message) || e); }
+
     // ── S20 (#44): SAME-BOOK GATE ────────────────────────────────────────────
     // Only when the client supplied the Main front-cover anchor AND the model is
     // highly confident the corner macros are a DIFFERENT book. Returns a gate
@@ -1447,7 +1477,8 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
             output_tokens: _outputTokens || 0,
             cache_read_input_tokens: _cacheReadInputTokens || 0,
             cache_creation_input_tokens: _cacheCreationInputTokens || 0
-          }, PRIMARY_MODEL, '1h'),
+          }, PRIMARY_MODEL, '1h') + (_printingCheckCost || 0),
+          ...((parsed && parsed.printingCheck) ? { printingCheck: parsed.printingCheck, printingCheckCostUsd: _printingCheckCost, printingCheckMs: _printingCheckMs } : {}),
           stopReason: _stopReason,
           responseModel: _responseModel,
           rawTextChars: _rawTextChars,

@@ -914,8 +914,12 @@ onAuthStateChanged(auth, async user => {
     /* v7.01: the double-height Summary Image button. Its thumbnail fills the
        button's height (two rows of buttons and the gap between them), keeping
        the export's 1080x2025 proportion. */
-    .rg-btn.btn-with-thumb.btn-summary-tall { align-self: stretch; height: 100%; padding: 7px 14px 7px 8px; }
-    .rg-btn.btn-with-thumb .action-btn-thumb.action-btn-thumb-tall { width: 46px; height: 86px; border-radius: 4px; }
+    /* v7.03, Matt: on a phone the 46px thumbnail plus "Summary" was wider than
+       half the row, so the grid pushed Print Label and Complain off the right
+       edge. Smaller thumbnail (same 1080x2025 proportion), tighter padding and
+       gap; the grid columns can no longer grow past half (minmax(0,1fr)). */
+    .rg-btn.btn-with-thumb.btn-summary-tall { align-self: stretch; height: 100%; padding: 7px 6px 7px 5px; gap: 6px; }
+    .rg-btn.btn-with-thumb .action-btn-thumb.action-btn-thumb-tall { width: 30px; height: 56px; border-radius: 4px; }
     /* The label thumbnail is a box print-label.js draws into (absolute inside). */
     .rg-btn.btn-with-thumb .detail-label-slot { position: relative; overflow: hidden; display: block; background: #ffffff; font-style: normal; }
     .btn-topbar.btn-grade .grade-btn-thumb {
@@ -2587,7 +2591,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.01";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.03";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2598,7 +2602,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.01");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.03");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -8455,7 +8459,7 @@ function showDetail(id) {
     // Print Label is back here (off the bottom bar) with the real Square label
     // on its right edge. Rows: [View Link | Share] (public only), then
     // [Summary Image | Print Label] / [Summary Image | Complain].
-    html += `<div class="detail-btn-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">\n      <button class="rg-btn rg-btn-action rg-btn-md btn-with-thumb btn-summary-tall" id="export-summary-btn" onclick="exportSummaryImage('${esc(selected.id)}')" style="grid-row:1 / span 2"><img src="assets/Summary_Image_Placeholder.png" alt="" decoding="async" class="action-btn-thumb action-btn-thumb-tall" id="summary-btn-thumb"><span>Summary<br>Image</span></button>\n      <button class="rg-btn rg-btn-action rg-btn-md btn-with-thumb btn-thumb-right" id="detail-print-btn" onclick="printLabel('${esc(selected.id)}')"><span>Print<br>Label</span><i class="action-btn-thumb action-btn-thumb-sq detail-label-slot" id="detail-label-slot"></i></button>\n      ${_complainBtn}\n    </div>`;
+    html += `<div class="detail-btn-grid" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:10px">\n      <button class="rg-btn rg-btn-action rg-btn-md btn-with-thumb btn-summary-tall" id="export-summary-btn" onclick="exportSummaryImage('${esc(selected.id)}')" style="grid-row:1 / span 2"><img src="assets/Summary_Image_Placeholder.png" alt="" decoding="async" class="action-btn-thumb action-btn-thumb-tall" id="summary-btn-thumb"><span>Summary<br>Image</span></button>\n      <button class="rg-btn rg-btn-action rg-btn-md btn-with-thumb btn-thumb-right" id="detail-print-btn" onclick="printLabel('${esc(selected.id)}')"><span>Print<br>Label</span><i class="action-btn-thumb action-btn-thumb-sq detail-label-slot" id="detail-label-slot"></i></button>\n      ${_complainBtn}\n    </div>`;
     _complainBtn = "";
   }
   // Give | Complain row: Give is off (above), so only Complain can be left
@@ -10823,7 +10827,10 @@ function _exShowPreview(blob, filename, rerender) {
   const img = document.createElement("img");
   img.src = url;
   img.alt = "";
-  img.style.cssText = "max-width:100%;height:auto;display:block;border-radius:10px;";
+  // v7.03, Matt: the bottom of every summary sat under the Color/Thermal
+  // toggle. 90% wide at most, and never taller than the space it has, so the
+  // whole image is always visible without scrolling.
+  img.style.cssText = "max-width:90%;max-height:100%;width:auto;height:auto;display:block;border-radius:10px;object-fit:contain;";
   scroller.appendChild(img);
   const bar = document.createElement("div");
   bar.style.cssText = "display:flex;gap:10px;padding-top:12px;flex:none;";
@@ -16273,7 +16280,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.01"),
+      appVersion: (window.RG_GRADING_VERSION || "7.03"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,

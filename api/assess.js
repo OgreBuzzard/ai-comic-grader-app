@@ -29,6 +29,7 @@ import { PRIMARY_MODEL, MAIN_EFFORT, ratesFor, costOf } from '../lib/model.js';
 import { parseAblation, applyAblation } from '../lib/ablation.js';
 import { anthropicWithRetry, fetchTimeout } from '../lib/anthropic_retry.js';
 import { getBookNote } from '../lib/book_notes.js';
+import { findPrintingCheck, runPrintingCheck, applyPrintingCheck } from '../lib/printing_checks.js';
 import { defectIndexPromptBlock } from '../lib/defect_index.js';
 import { buildMainPrefix } from '../lib/main_prompt.js';
 import * as _nodeCrypto from 'crypto';   // 2026-10-27: prefix sha on the timing record
@@ -424,6 +425,7 @@ export default async function handler(req, res) {
   let _userData = null;
   let _creditsRemaining = null;   // S22: echoed to the client so it can sync
   let _unlimitedCov = null;       // v6.79: set when an Unlimited week covered this run
+  let _printingCheckCost = 0, _printingCheckMs = 0;   // v7.02: lib/printing_checks.js
   try {
     const uid = await verifyUidFromAuthHeader(req);
     if (uid) {
@@ -1498,6 +1500,34 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
     }
     phaseDelta('primaryParseMs', _primaryParseStart);
 
+    // v7.02: PRINTING CHECK for the few keys whose reprints share the 1st
+    // printing's cover (lib/printing_checks.js - TMNT #1 first). Runs only once
+    // the grader has named the book, as its own small call, so no other book
+    // pays for it. Skipped on a slab: the label states the printing.
+    _printingCheckCost = 0; _printingCheckMs = 0;
+    try {
+      const _pcYear = (() => { const _m = String(parsed.issueDate || issueDate || '').match(/(?:19|20)\d{2}/); return _m ? Number(_m[0]) : null; })();
+      const _pc = (parsed && !parsed.labelDetected && parsed.gateResult !== 'NOT_COMIC')
+        ? findPrintingCheck({ title: parsed.title, issue: parsed.issue, year: _pcYear, publisher: parsed.publisher }) : null;
+      if (_pc) {
+        const _pcImgs = [
+          { label: 'FRONT COVER', block: imageBlocks[0] },
+          { label: 'BACK COVER', block: imageBlocks[1] },
+          { label: 'INTERIOR (may show an inside cover)', block: imageBlocks[2] }
+        ].filter(x => x.block);
+        const _pr = await runPrintingCheck(_pc, _pcImgs, apiKey);
+        if (_pr) {
+          _printingCheckCost = _pr.costUsd || 0; _printingCheckMs = _pr.ms || 0;
+          applyPrintingCheck(parsed, _pr);
+          if (_pr.evidence && _pr.verdict !== 'error') {
+            const _say = { '1st': 'reads as a 1st printing', '2nd': 'reads as a 2nd printing', '3rd': 'reads as a 3rd printing', counterfeit: 'shows signs of a counterfeit', unsure: "can't be pinned to a printing from these photos" }[_pr.verdict] || '';
+            if (_say) parsed.aiAssessment = String(parsed.aiAssessment || '').trim() + (parsed.aiAssessment ? ' ' : '') + 'Printing check: this copy ' + _say + '. ' + _pr.evidence;
+          }
+          console.log('[printing-check]', _pc.id, _pr.verdict, _pr.confidence || '', '->', JSON.stringify(parsed.printing || ''), '$' + _printingCheckCost);
+        }
+      }
+    } catch (e) { console.warn('[printing-check] skipped:', (e && e.message) || e); }
+
     // ── Gate check: if the model determined this isn't a comic or is flagged content,
     //    return early with a special response. Server records the strike
     //    (authoritative; client also tries but server is source of truth) and
@@ -2196,7 +2226,9 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
             output_tokens: _outputTokens || 0,
             cache_read_input_tokens: _cacheReadInputTokens || 0,
             cache_creation_input_tokens: _cacheCreationInputTokens || 0
-          }, _activeModel, _cacheTtl),
+          }, _activeModel, _cacheTtl) + (typeof _printingCheckCost === 'number' ? _printingCheckCost : 0),
+          // v7.02: the printing check's own call (TMNT #1 etc.), included in costUsd above
+          ...((parsed && parsed.printingCheck) ? { printingCheck: parsed.printingCheck, printingCheckCostUsd: _printingCheckCost, printingCheckMs: _printingCheckMs } : {}),
           // S17 calibration logging: sub-scores + PQ + PM in the record itself
           // so a calibration round can be read straight off the Logs list
           // without opening rawText, plus the reference-attachment flags that
