@@ -206,6 +206,7 @@ export default async function handler(req, res) {
           'app.robograder.credits.wall': 29.99,
           'app.robograder.credits.shortbox': 99.99,
           'app.robograder.credits.shortbox2': 99.99,
+          'app.robograder.unlimited.week': 149.99,   // v7.05: was missing (counted $0)
         };
         const STRIPE_PCT = 0.029, STRIPE_FIXED = 0.30, APPLE_KEEP = 0.70, APPLE_KEEP_SB = 0.85, GOOGLE_KEEP = 0.85;
         const APPLE_CUTOFF_MS = Date.UTC(2026, 7, 14); // Aug 14 2026: Apple 30%->15%

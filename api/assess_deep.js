@@ -41,6 +41,7 @@ import { createHash as _deepCreateHash } from 'crypto';
 import { getAdminDb as getCreditDb, verifyUidFromAuthHeader } from '../lib/batch_common.js';
 import { reserveCredit, refundCredit, insufficientCreditsPayload } from '../lib/credits.js';
 import { imageHashOf } from '../lib/unlimited.js';
+import { normalizePageQualityDefects } from '../lib/pq_defects.js';   // v7.05
 
 export default async function handler(req, res) {
   // CORS: the iOS Capacitor app calls this cross-origin (local file origin →
@@ -1047,6 +1048,8 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
         if (db) {
           const key = `deep_mismatch_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
           await db.collection('assessment_timings').doc(key).set({
+            uid: (typeof _deepUid !== 'undefined' && _deepUid) ? _deepUid : null,   // v7.05
+            kind: 'deep_mismatch', ...((typeof _unlimitedCov !== 'undefined' && _unlimitedCov) ? { unlimited: true } : {}),
             createdAt: new Date().toISOString(),
             totalMs: phaseTimings.totalMs,
             phases: phaseTimings,
@@ -1519,6 +1522,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
       parsed.unlimited = { covered: true, endsAt: _unlimitedCov.endsAt };
       if (Number.isFinite(_creditsRemaining)) parsed.creditsRemaining = _creditsRemaining;
     }
+    try { normalizePageQualityDefects(parsed); } catch (e) {}   // v7.05: see lib/pq_defects.js
     if (wantsSSE) {
       sseEvent('result', parsed);
       try { res.end(); } catch (e) {}
@@ -1540,6 +1544,10 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
           // ASSESSMENT — a lower, different number. Gross: a later refund is
           // subtracted from the ledger / the item's refund stamp, not from here.
           creditsCharged: (typeof _CREDIT_COST === 'number') ? _CREDIT_COST : null,
+          // v7.05: who, and whether Unlimited covered it - a failed Unlimited Deep
+          // still counts as a use, and without these it was invisible to admin.
+          uid: (typeof _deepUid !== 'undefined' && _deepUid) ? _deepUid : null,
+          kind: 'deep_error', ...((typeof _unlimitedCov !== 'undefined' && _unlimitedCov) ? { unlimited: true } : {}),
           createdAt: new Date().toISOString(),
           totalMs: phaseTimings.totalMs,
           phases: phaseTimings,

@@ -143,6 +143,8 @@ export default async function handler(req, res) {
       // Amount in cents from Stripe. amount_total is preferred (includes tax);
       // fall back to amount_subtotal for older payloads. Both are ints in cents.
       const amountCents = session.amount_total ?? session.amount_subtotal ?? 0;
+      // v7.05: the sales tax inside amount_total is not revenue (it is remitted).
+      const taxCents = (session.total_details && Number(session.total_details.amount_tax)) || 0;
 
       // v6.79: UNLIMITED - grant the week, record the purchase, done.
       if (pkg === 'unlimited') {
@@ -154,7 +156,7 @@ export default async function handler(req, res) {
           outcome = grantUnlimitedInTx(tx, userRef, userDoc, { purchaseId: session.id, source: 'stripe' });
           tx.set(purchaseRef, {
             userId, credits: 0, baseCredits: 0, bonusCredits: 0, tier: 'unlimited',
-            unlimitedOutcome: outcome, amountCents, sessionId: session.id,
+            unlimitedOutcome: outcome, amountCents, taxCents, sessionId: session.id,
             createdAt: new Date().toISOString(), createdAtMs: Date.now(),
           });
         });
@@ -222,6 +224,7 @@ export default async function handler(req, res) {
           bonusCredits,
           tier,
           amountCents,
+          taxCents,
           sessionId: session.id,
           createdAt: new Date().toISOString(),
           createdAtMs: Date.now(),

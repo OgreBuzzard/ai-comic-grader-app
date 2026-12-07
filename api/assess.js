@@ -37,6 +37,7 @@ import { enforceCgcGrade } from '../lib/grade_definitions.js';
 import { computeScoreCeilingPenalty, mergePhotograder, PHOTOGRADER_RUBRIC_MAIN } from '../lib/photograder.js';
 import { reserveCredit, refundCredit, insufficientCreditsPayload } from '../lib/credits.js';
 import { imageHashOf } from '../lib/unlimited.js';
+import { normalizePageQualityDefects } from '../lib/pq_defects.js';   // v7.05
 
 // ── A/B TEST TOGGLE (TEMPORARY) ──────────────────────────────────────
 // When true, the ComicVine reference is suppressed for ALL assessments so we
@@ -2389,6 +2390,7 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
       parsed.unlimited = { covered: true, endsAt: _unlimitedCov.endsAt };
       if (Number.isFinite(_creditsRemaining)) parsed.creditsRemaining = _creditsRemaining;
     }
+    try { normalizePageQualityDefects(parsed); } catch (e) {}   // v7.05: see lib/pq_defects.js
     if (wantsSSE) {
       sseEvent('result', parsed);
       try { res.end(); } catch (e) {}

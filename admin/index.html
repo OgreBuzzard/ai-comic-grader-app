@@ -1386,7 +1386,10 @@ function _unlimitedBlock() {
   const d = state.unlimitedData;
   if (!d) return '';
   if (d.error) return `<div class="empty" style="margin-bottom:10px">Unlimited list failed: ${escapeHtml(d.error)}</div>`;
-  const rows = (d.rows || []).map(r => {
+  // v7.05 (Matt): refunded weeks are not sales - hidden, and out of the counts.
+  const live = (d.rows || []).filter(r => r.status !== 'refunded');
+  const liveUses = live.reduce((s, r) => s + (r.uses || 0), 0);
+  const rows = live.map(r => {
     const k = r.usesByKind || {};
     const kinds = ['main','deep','full','batch'].filter(x => k[x]).map(x => `${x} ${k[x]}`).join(' · ') || 'none yet';
     const col = r.status === 'running' ? '#7fd07f' : r.status === 'refunded' ? '#e07a6a' : r.status === 'not started' ? '#e8c257' : '#9aa';
@@ -1401,10 +1404,13 @@ function _unlimitedBlock() {
       <div class="meta" style="font-size:11px;color:#9aa;flex-shrink:0;text-align:right">${escapeHtml(r.source || '')}<br>${r.credits ?? '—'} credits</div>
     </div>`;
   }).join('');
-  return `<div style="margin-bottom:14px;padding:10px 12px;border:1px solid #2a4a2a;border-radius:8px;background:#0f1610">
-    <div style="font-size:12px;font-weight:700;color:#9fd09f;margin-bottom:6px">UNLIMITED · ${d.count || 0} buyer(s) · ${d.totalUses || 0} assessments</div>
-    ${rows || '<div style="font-size:11px;color:#8a9a8a">No Unlimited purchases yet.</div>'}
-  </div>`;
+  // v7.05 (Matt): collapsible; closed by default, and it stays the way you left it.
+  let _open = false;
+  try { _open = localStorage.getItem('adm_unl_open') === '1'; } catch (e) {}
+  return `<details class="unl-box" ${_open ? 'open' : ''} ontoggle="try{localStorage.setItem('adm_unl_open',this.open?'1':'0')}catch(e){}" style="margin-bottom:14px;padding:10px 12px;border:1px solid #2a4a2a;border-radius:8px;background:#0f1610">
+    <summary style="font-size:12px;font-weight:700;color:#9fd09f;cursor:pointer;list-style-position:inside">UNLIMITED · ${live.length} buyer(s) · ${liveUses} assessments</summary>
+    <div style="margin-top:6px">${rows || '<div style="font-size:11px;color:#8a9a8a">No Unlimited purchases yet.</div>'}</div>
+  </details>`;
 }
 function _salesProduct(p) {
   const a = Math.round((Number(p.amount) || 0) * 100);
@@ -2300,6 +2306,7 @@ function _unlUsageCard(w) {
       <div><div style="font-size:18px;font-weight:700;color:var(--text)">${w.creditsEquivalent}</div><div style="font-size:10px;color:var(--text-dim)">credits it would have cost</div></div>
       <div><div style="font-size:18px;font-weight:700;color:var(--text)">${money(w.costUsd)}</div><div style="font-size:10px;color:var(--text-dim)">token cost${escapeHtml(perCredit)}</div></div>
     </div>
+    ${(() => { const u = w.uncosted || {}; const ks = Object.keys(u); if (!ks.length) return ''; return `<div style="font-size:11px;color:#e8a040;margin:2px 0 6px">${ks.map(x => u[x] + ' ' + x).join(' · ')} use(s) have no cost record, so the token cost is understated.</div>`; })()}
     ${w.firstUseAt ? `
     <div style="font-size:10px;color:var(--text-dim);margin-top:4px">Assessments per day (max ${maxU})</div>
     ${_unlMiniBars(days, 'uses', '#7aa838', v => v + ' assessment' + (v === 1 ? '' : 's'))}
@@ -4688,12 +4695,21 @@ async function _catLoadFmv(g) {
   }
 }
 
+// v7.05 (Matt): a page-quality entry shows its DESIGNATION, never "interior
+// pages". Admin had three defect renderers of its own (this table, the edit
+// list and the lightbox) that none of the app-side fixes reached - which is
+// why "Page quality - interior pages" kept appearing. The server now strips the
+// generic location too (lib/pq_defects.js); these cover records saved before.
+const _PQ_GENERIC = /^(the\s+)?((all|visible|most|first|last)\s+)?((interior|inside|internal)\s*)?(pages?|paper|interior)?$/i;
+function _isPQ(d) { return /^\s*page[\s-]*quality\b/i.test(String((d && d.type) || '')); }
+function _pqLoc(d) { const l = String((d && d.location) || '').trim(); return (!l || l === 'N/A' || _PQ_GENERIC.test(l)) ? '' : l; }
+function _pqDesig(d, pq) { const m = String((d && d.measurement) || '').trim(); return (m && m !== 'N/A') ? m : String(pq || '').trim(); }
 function _catDefects(ds) {
   if (!ds || !ds.length) return '<div style="color:#666;font-size:11px">no defects listed</div>';
   const col = s => s === 'High' ? '#e85050' : s === 'Med' ? '#e8a040' : s === 'Low' ? '#888' : '#666';
   return `<table style="width:100%;border-collapse:collapse;font-size:11px">${ds.map(d => `<tr>
     <td style="color:#8a8d96;white-space:nowrap;width:1%;padding:1px 6px 1px 0;vertical-align:top">${escapeHtml(d.category || '')}</td>
-    <td style="color:#cfd6cf;padding:1px 0;vertical-align:top"><b>${escapeHtml(d.type || '')}</b>${d.location ? ' — ' + escapeHtml(d.location) : ''}${d.measurement ? ` <span style="color:#8a8d96">(${escapeHtml(d.measurement)})</span>` : ''}${d.colorBreaking ? ' <span style="color:#e85050;font-weight:700">CB</span>' : ''}${d.deepAddition ? ' <span style="color:#7ab8e8">deep</span>' : ''}</td>
+    <td style="color:#cfd6cf;padding:1px 0;vertical-align:top">${_isPQ(d) ? `<b>Page quality</b>${_pqDesig(d) ? ' — ' + escapeHtml(_pqDesig(d)) : ''}${_pqLoc(d) ? ` <span style="color:#8a8d96">(${escapeHtml(_pqLoc(d))})</span>` : ''}` : `<b>${escapeHtml(d.type || '')}</b>${d.location ? ' — ' + escapeHtml(d.location) : ''}${d.measurement ? ` <span style="color:#8a8d96">(${escapeHtml(d.measurement)})</span>` : ''}`}${d.colorBreaking ? ' <span style="color:#e85050;font-weight:700">CB</span>' : ''}${d.deepAddition ? ' <span style="color:#7ab8e8">deep</span>' : ''}</td>
     <td style="color:${col(d.severity)};white-space:nowrap;width:1%;padding:1px 0 1px 6px;vertical-align:top">${escapeHtml(d.severity || '')}</td>
   </tr>`).join('')}</table>`;
 }
@@ -4797,7 +4813,7 @@ function renderDefectList() {
   const defectRow = (d, i) => {
     const sev = d.severity || '';
     const sevColor = sev === 'High' ? '#e85050' : sev === 'Med' ? '#e8a040' : sev === 'Low' ? '#888' : '#666';
-    const parts = [d.location, d.measurement].filter(Boolean).join(', ');
+    const parts = (_isPQ(d) ? [_pqDesig(d), _pqLoc(d)] : [d.location, d.measurement]).filter(Boolean).join(', ');   // v7.05
     const cb = d.colorBreaking ? ' <span style="color:#e85050;font-size:9px;">CB</span>' : '';
     return `<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:${i % 2 === 0 ? '#111' : '#161616'};border-radius:4px;margin-bottom:2px;">
       <button onclick="removeDefect(${i})" style="${_armedDefect === i ? 'padding:0 6px;height:22px;background:#e85050;color:#fff;border:1px solid #e85050;border-radius:4px;font-size:10px;font-weight:700;line-height:1;cursor:pointer;flex-shrink:0' : 'width:22px;height:22px;background:#3a1a1a;color:#e85050;border:1px solid #5a2a2a;border-radius:4px;font-size:14px;line-height:1;cursor:pointer;flex-shrink:0'}">${_armedDefect === i ? 'tap to remove' : '×'}</button>
@@ -5066,8 +5082,10 @@ function _albParseSev(str) {
 function _albComicDefectsHTML(it, idx) {
   const cat = _ALB_COMIC_CAT[idx];
   if (!cat) return "";
-  const list = Array.isArray(it.defects) ? it.defects.filter(d => String(d.category || "") === cat) : [];
+  const _pqWhite = /^white$/i.test(String(it.pageQuality || "").trim());   // v7.05: as the app - White is not worth a row
+  const list = Array.isArray(it.defects) ? it.defects.filter(d => String(d.category || "") === cat && !(_isPQ(d) && _pqWhite)) : [];
   const rows = list.map(d => {
+    if (_isPQ(d)) { const p = _pqDesig(d, it.pageQuality); const l = _pqLoc(d); return _albRow("Page quality" + (p ? " — " + p : "") + (l ? " (" + l + ")" : ""), null); }
     let t = d.type || "Defect";
     if (d.location && d.location !== "N/A") t += " — " + d.location;
     if (d.colorBreaking) t += " (color-breaking)";

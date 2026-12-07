@@ -360,13 +360,14 @@ export default async function handler(req, res) {
       enhance: flat.enhance || null,
     };
 
+    let _fmvMatch = null;   // v7.05: for the eBay FMV rescue below
     // S20: compute FMV live (official grade if graded, else predicted grade).
     try {
       const idx = await getFmvIndex();
       const fmvGrade = item.officialCGCGrade || item.assessedCGCGrade; // || not ?? — official grade can be "" (empty)
       const fmvYear = parseInt((String(item.issueDate || '').match(/(19|20)\d\d/) || [])[0], 10);
       const m = matchFmv(idx, item.title, item.issue, fmvGrade, item.printing, fmvYear);
-      item.fmvRange = m ? fmtFmv(m) : null;
+      item.fmvRange = m ? fmtFmv(m) : null; _fmvMatch = m || null;   // v7.05
       // Manual-entry support: app-style key + current curve (static + manual override).
       const _baseFk = _appFmvKey(item.title, item.issue);
       item.fmvCategory = (item.type === 'card') ? 'pokemon' : 'comics';
@@ -404,7 +405,7 @@ export default async function handler(req, res) {
             _m = { tier: +_bt, low: _r[0], high: _r[1] };
           }
         }
-        item.fmvRange = _m ? fmtFmv(_m) : null;
+        item.fmvRange = _m ? fmtFmv(_m) : null; _fmvMatch = _m || null;   // v7.05
       }
       item.fmvManualCurve = (_ov && Array.isArray(_ov[_fk])) ? _ov[_fk].map(o => Array.isArray(o) ? o : [o.g, o.t]) : null;
       // Card static price index (fmv_pokemon.json etc.) isn't wired yet, so no $ ranges for cards.
@@ -418,7 +419,7 @@ export default async function handler(req, res) {
       const { loadEbayAsks, ebayKey, ebayDisplay } = await import('../lib/ebay_cache.js');
       const m = await loadEbayAsks(db);
       item.ebayAsk = ebayDisplay(m.get(ebayKey(item.title, item.issue,
-        item.cgcGrade || item.psaGrade || item.assessedCGCGrade || item.predictedGrade)));
+        item.cgcGrade || item.psaGrade || item.assessedCGCGrade || item.predictedGrade)), _fmvMatch);
     } catch (_) { item.ebayAsk = null; }
 
     return res.status(200).json({ item });

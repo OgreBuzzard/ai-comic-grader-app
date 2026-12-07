@@ -172,6 +172,9 @@ export default async function handler(req, res) {
       'app.robograder.credits.wall': 2999,
       'app.robograder.credits.shortbox': 9999,
       'app.robograder.credits.shortbox2': 9999,
+      // v7.05: was missing, so every App Store / Play Unlimited counted $0 -
+      // CNTK's $149.99 (12/5) was absent from 24h/7d/30d/total revenue.
+      'app.robograder.unlimited.week': 14999,
     };
     const purchasesSnap = await db.collection('purchases').get();
     const revenue = {
@@ -202,7 +205,7 @@ export default async function handler(req, res) {
         amt = IOS_PRICE_CENTS[d.productId] || 0;   // list price (cents); same product IDs on both stores
         revenue[platform + 'Cents'] += amt;
       } else {
-        amt = d.amountCents || 0;
+        amt = Math.max(0, (d.amountCents || 0) - (d.taxCents || 0));   // v7.05: sales tax is not revenue
         revenue.webCents += amt;
       }
       const c = d.createdAt;

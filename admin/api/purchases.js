@@ -103,9 +103,12 @@ export default async function handler(req, res) {
       // are KEPT so they stay visible for verification, but flagged and worth $0 so
       // they never inflate revenue.
       if (platform === 'ios' && isTest) return null;
+      // v7.05 (Matt): refunded sales are not sales - hidden from the list AND
+      // kept out of the totals cards (stats.js already excluded them).
+      if (p.refunded) return null;
       const listAmount = (platform === 'ios' || platform === 'android')
         ? (IOS_PRICE[p.productId] || 0)         // store buys carry productId, not amountCents
-        : ((p.amountCents || 0) / 100);
+        : (Math.max(0, (p.amountCents || 0) - (p.taxCents || 0)) / 100);   // v7.05: minus sales tax
       const amount = isTest ? 0 : listAmount;
       const net = isTest ? 0 : netOf(listAmount, platform, tsMs(p));
       const u = uinfo[uid] || {};

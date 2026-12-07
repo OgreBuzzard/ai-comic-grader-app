@@ -183,6 +183,14 @@ export default async function handler(req, res) {
       }
       // Inline thumbnail (base64) takes priority if present — instant render.
       const inlineThumb = flat.thumbnail || raw.thumbnail || null;
+      // v7.05: the FMV match once - for the range AND the eBay rescue.
+      const _fm = (() => {
+        try {
+          const g = (flat.cgcGrade || flat.assessedCGCGrade); // || not ?? — cgcGrade is often "" (empty), which ?? would keep
+          const y = parseInt((String(flat.issueDate || '').match(/(19|20)\d\d/) || [])[0], 10);
+          return matchFmv(fmvIdx, flat.title, flat.issue, g, flat.printing, y) || null;
+        } catch (_) { return null; }
+      })();
       return {
         id: d.id,
         uid,
@@ -226,18 +234,11 @@ export default async function handler(req, res) {
         inlineThumb,
         // S20: FMV range at the graded/predicted grade (official CGC if present,
         // else predicted). Null when uncovered and not caught by the 1991+ rule.
-        fmvRange: (() => {
-          try {
-            const g = (flat.cgcGrade || flat.assessedCGCGrade); // || not ?? — cgcGrade is often "" (empty), which ?? would keep
-            const y = parseInt((String(flat.issueDate || '').match(/(19|20)\d\d/) || [])[0], 10);
-            const mm = matchFmv(fmvIdx, flat.title, flat.issue, g, flat.printing, y);
-            return mm ? fmtFmv(mm) : null;
-          } catch (_) { return null; }
-        })(),
+        fmvRange: _fm ? fmtFmv(_fm) : null,
         // v6.72: at the grade the app asks at - the official grade if there is
         // one, else the predicted grade (index.html _fmvGrade).
         ebayAsk: ebayDisplay(ebayMap.get(ebayKey(flat.title, flat.issue,
-          flat.cgcGrade || flat.psaGrade || flat.assessedCGCGrade || flat.predictedGrade))),
+          flat.cgcGrade || flat.psaGrade || flat.assessedCGCGrade || flat.predictedGrade)), _fm),
       };
     });
 

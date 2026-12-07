@@ -74,7 +74,11 @@ export default async function handler(req, res) {
         bonusHours: x.bonusHours || 0, restartedAt: x.restartedAt || null, status,
         _first: first, _end: end,
         uses: 0, usesByKind: { main: 0, deep: 0, full: 0, batch: 0 }, creditsEquivalent: 0,
-        costUsd: 0, costRows: 0, days: []
+        costUsd: 0, costRows: 0, days: [],
+        // v7.05: each use, and the cost rows found per kind, so a use with no cost
+        // record shows up instead of silently reading as free (Matt: 1 Main + 3
+        // Deep = $0.07 - the three Deeps had no cost rows at all).
+        useList: [], costRowsByKind: { main: 0, deep: 0, full: 0, batchpass: 0 }
       };
     });
 
@@ -89,6 +93,7 @@ export default async function handler(req, res) {
       w.uses++;
       if (w.usesByKind[r.kind] != null) w.usesByKind[r.kind]++;
       w.creditsEquivalent += r.kind === 'batch' ? BATCH_CREDITS : 1;
+      w.useList.push({ kind: r.kind || '?', at: Number.isFinite(r.at) ? new Date(r.at).toISOString() : null });
       if (w._first) { const day = Math.floor((r.at - w._first) / (24 * H)); (w.days[day] ||= { uses: 0, costUsd: 0 }).uses++; }
     }
 
@@ -107,6 +112,7 @@ export default async function handler(req, res) {
       const w = weeks.find(w => w._first && t >= w._first && t < (w._end || Infinity));
       if (!w) continue;
       w.costUsd += c; w.costRows++;
+      { const kk = r.kind === 'batchpass' ? 'batchpass' : (r.kind || 'main'); if (w.costRowsByKind[kk] != null) w.costRowsByKind[kk]++; }
       const day = Math.floor((t - w._first) / (24 * H));
       (w.days[day] ||= { uses: 0, costUsd: 0 }).costUsd += c;
     }
@@ -115,6 +121,14 @@ export default async function handler(req, res) {
       const span = w._first && w._end ? Math.max(15, Math.ceil((w._end - w._first) / (24 * H))) : 15;
       w.days = Array.from({ length: span }, (_, i) => ({ day: i + 1, uses: (w.days[i] && w.days[i].uses) || 0, costUsd: +(((w.days[i] && w.days[i].costUsd) || 0)).toFixed(4) }));
       w.costUsd = +w.costUsd.toFixed(2);
+      // Uses with no matching cost row (Main/Deep/Full are one row each; a Batch
+      // is many rows, so it is not checked).
+      w.uncosted = {};
+      for (const kk of ['main', 'deep', 'full']) {
+        const gap = (w.usesByKind[kk] || 0) - (w.costRowsByKind[kk] || 0);
+        if (gap > 0) w.uncosted[kk] = gap;
+      }
+      w.useList.sort((a, b) => String(a.at).localeCompare(String(b.at)));
       delete w._first; delete w._end;
     }
     weeks.reverse();   // newest first

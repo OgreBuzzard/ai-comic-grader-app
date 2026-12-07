@@ -23,6 +23,7 @@ const IOS_PRICE = {
   'app.robograder.credits.wall': 29.99,
   'app.robograder.credits.shortbox': 99.99,
   'app.robograder.credits.shortbox2': 99.99,
+  'app.robograder.unlimited.week': 149.99,   // v7.05: was missing (counted $0)
 };
 const APPLE_KEEP = 0.70;
 const APPLE_KEEP_SB = 0.85;

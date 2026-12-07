@@ -63,12 +63,23 @@ export async function loadEbayAsks(db, limit = 5000) {
 // means shown there. The difference is that admin is told WHY something is
 // hidden — a suppressed median with a 31x spread is the most interesting row on
 // the page and showing nothing would waste it.
-export function ebayDisplay(e) {
+// v7.05: `fmv` is the book's FMV match ({ low, high }). A suspect spread is
+// SHOWN when the median lands inside a third of the FMV low to 3x the FMV high -
+// the app has done this since v6.84 (index.html _ebayFmvRescues) but admin never
+// did, so admin said "hidden" on prices the app was showing (Matt: Secret Wars
+// #8 $550 at 14.5x, Hulk #340 $665 at 18x, both against $200-$500 FMV).
+export function ebayFmvRescues(e, fmv) {
+  const lo = fmv && Number(fmv.low), hi = fmv && Number(fmv.high);
+  if (!Number.isFinite(lo) || lo <= 0) return false;
+  const top = Number.isFinite(hi) && hi > 0 ? hi : lo;
+  return e.median >= lo / 3 && e.median <= top * 3;
+}
+export function ebayDisplay(e, fmv) {
   if (!e) return null;
   if (!e.n || !e.median) {
     return { shown: false, why: e.reason || 'no result', text: null, n: 0 };
   }
-  if (e.suspect) {
+  if (e.suspect && !ebayFmvRescues(e, fmv)) {
     return { shown: false, why: 'spread ' + (e.spreadRatio != null ? e.spreadRatio + 'x' : 'high'),
              text: '$' + Math.round(e.median).toLocaleString(), n: e.n };
   }
