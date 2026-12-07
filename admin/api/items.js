@@ -144,7 +144,7 @@ export default async function handler(req, res) {
 
     // ── Build a uid → displayName map ────────────────────────────────────────
     // Done once up-front so we don't do per-item user lookups.
-    const usersSnap = await db.collection('users').get();
+    const usersSnap = await db.collection('users').select('displayName', 'email', 'transferCode').get();   // v7.06
     const userNames = {};
     const userCodes = {}; // S20: 4-char transferCode used as the short User ID
     for (const doc of usersSnap.docs) {
@@ -154,14 +154,21 @@ export default async function handler(req, res) {
     }
 
     // ── Fetch all items via collection group ─────────────────────────────────
-    const itemsSnap = await db.collectionGroup('items').get();
+    // v7.06 - SPEED. This read every field of every book (6,000+ docs with
+    // inline thumbnails, defect lists, write-ups and assessment history) just
+    // to sort and page 50 of them. Now: one LIGHT read of the fields that sort,
+    // search and badge need, then the full docs for the visible page only.
+    const _F = ['schemaVersion', 'title', 'issue', 'roboGradeId', 'roboGradeDate', 'assessmentTimingKeys',
+      'assessedCGCGrade', 'highGradeTier', 'interiorImages', 'cornerImages'];
+    const _LIGHT = _F.concat(_F.map(k => 'comicData.' + k), ['cardData.title', 'cardData.issue', 'cardData.roboGradeId', 'cardData.roboGradeDate', 'cardData.assessedCGCGrade']);
+    const lightSnap = await db.collectionGroup('items').select(..._LIGHT).get();
     const fmvIdx = await getFmvIndex();   // S20: one fetch, reused for every row
     // v6.68: the eBay asking figures users have actually been shown. ONE read
     // of the cache for the whole page, never a live lookup - see
     // admin/lib/ebay_cache.js for why.
     const { loadEbayAsks, ebayKey, ebayDisplay } = await import('../lib/ebay_cache.js');
     const ebayMap = await loadEbayAsks(db);
-    let allItems = itemsSnap.docs.map(d => {
+    const _mapItem = d => {
       const raw = d.data();
       const flat = (raw.schemaVersion === 3)
         ? { ...raw, ...(raw.comicData || {}), ...(raw.cardData || {}) }
@@ -240,6 +247,19 @@ export default async function handler(req, res) {
         ebayAsk: ebayDisplay(ebayMap.get(ebayKey(flat.title, flat.issue,
           flat.cgcGrade || flat.psaGrade || flat.assessedCGCGrade || flat.predictedGrade)), _fm),
       };
+    };
+    // Light records: just enough to search, sort and count.
+    let allItems = lightSnap.docs.map(d => {
+      const raw = d.data();
+      const flat = (raw.schemaVersion === 3) ? { ...raw, ...(raw.comicData || {}), ...(raw.cardData || {}) } : raw;
+      const uid = d.ref.parent.parent.id;
+      const hg = (Array.isArray(raw.cornerImages) ? raw.cornerImages : []).filter(e => typeof e === 'string' ? e : (e && e.url)).length > 0;
+      return {
+        _ref: d.ref, title: flat.title || '(untitled)', issue: flat.issue || '', roboGradeId: flat.roboGradeId || '',
+        roboGradeDate: flat.roboGradeDate || null, assessmentTimingKeys: Array.isArray(flat.assessmentTimingKeys) ? flat.assessmentTimingKeys : [],
+        assessedCGCGrade: flat.assessedCGCGrade ?? null, transferCode: userCodes[uid] || '',
+        tier: (Array.isArray(raw.interiorImages) && raw.interiorImages.length) ? 3 : ((hg || flat.highGradeTier === true) ? 2 : 1),
+      };
     });
 
     // ── Search filter (if q is provided) ─────────────────────────────────────
@@ -293,7 +313,9 @@ export default async function handler(req, res) {
     allItems.sort(cmp);
 
     const total = allItems.length;
-    const page = allItems.slice(offset, offset + limit);
+    const _pageLight = allItems.slice(offset, offset + limit);
+    const _full = _pageLight.length ? await db.getAll(..._pageLight.map(r => r._ref)) : [];
+    const page = _full.filter(d => d.exists).map(_mapItem);
     const hasMore = offset + limit < total;
 
     return res.status(200).json({

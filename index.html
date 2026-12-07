@@ -2591,7 +2591,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.05";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.06";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2602,7 +2602,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.05");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.06");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -10782,6 +10782,19 @@ function _exThermalPass(c, ctx, g) {
   }
   ctx.putImageData(img, 0, 0);
 
+  // v7.06, Matt: match the thermal labels. The RoboGrade box flips to SOLID
+  // BLACK with a white grade; the Predicted Grade badge (kept dark above) flips
+  // the other way - black numerals on a light shaded box. Inverting each region
+  // in place keeps every glyph exactly where the colour render put it.
+  const _flip = (x, y, w, h, r, shade) => {
+    ctx.save(); rr(x, y, w, h, r); ctx.clip();
+    ctx.globalCompositeOperation = "difference"; ctx.fillStyle = "#ffffff"; ctx.fillRect(x, y, w, h);
+    if (shade) { ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = shade; ctx.fillRect(x, y, w, h); }
+    ctx.restore();
+  };
+  _flip(g.rgBox[0], g.rgBox[1], g.rgBox[2], g.rgBox[3], g.rgBox[4], null);
+  (g.keep || []).filter(k => !k.pq).forEach(k => _flip(k.x, k.y, k.w, k.h, k.r, "#d6d6d6"));
+
   ctx.strokeStyle = "#000000"; ctx.lineWidth = P(1.25); ctx.lineJoin = "round";
   g.boxes.forEach(b => { rr(b[0], b[1], b[2], b[3], b[4]); ctx.stroke(); });
   ctx.beginPath(); g.tabPath(); ctx.stroke();
@@ -10793,6 +10806,8 @@ function _exThermalPass(c, ctx, g) {
   // greys out on a thermal print and the pill lost its edge.
   ctx.lineWidth = P(2.25);
   (g.keep || []).filter(k => k.pq).forEach(k => { rr(k.x, k.y, k.w, k.h, k.r); ctx.stroke(); });
+  ctx.lineWidth = P(1.5);   // v7.06: the now-light PG badge needs an edge
+  (g.keep || []).filter(k => !k.pq).forEach(k => { rr(k.x, k.y, k.w, k.h, k.r); ctx.stroke(); });
   // the outer card edge, so the label has a border to trim to
   ctx.lineWidth = P(1); rr(P(0.5), P(0.5), c.width - P(1), c.height - P(1), EX_RADIUS); ctx.stroke();
 }
@@ -16280,7 +16295,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.05"),
+      appVersion: (window.RG_GRADING_VERSION || "7.06"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,

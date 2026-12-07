@@ -1400,6 +1400,7 @@ function _unlimitedBlock() {
         <div class="title" style="font-size:13px;"><b>${r.uses}</b> assessments · <span style="color:${col}">${escapeHtml(r.status)}</span></div>
         <div class="sub">${escapeHtml(r.name)}${r.transferCode ? ' · <span style="color:#e8c257;font-weight:700;">' + escapeHtml(r.transferCode) + '</span>' : ''} · ${escapeHtml(kinds)}</div>
         <div class="sub">${escapeHtml(when)}${past}</div>
+        <div class="sub" style="color:#cde">${r.creditsUsed ?? 0} credits used · <span style="color:#f0c860">$${(+r.costUsd || 0).toFixed(2)} cost</span> · <span style="color:#7fd07f">$${(+r.revenueNet || 0).toFixed(2)} earned</span></div>
       </div>
       <div class="meta" style="font-size:11px;color:#9aa;flex-shrink:0;text-align:right">${escapeHtml(r.source || '')}<br>${r.credits ?? '—'} credits</div>
     </div>`;
@@ -1410,6 +1411,11 @@ function _unlimitedBlock() {
   return `<details class="unl-box" ${_open ? 'open' : ''} ontoggle="try{localStorage.setItem('adm_unl_open',this.open?'1':'0')}catch(e){}" style="margin-bottom:14px;padding:10px 12px;border:1px solid #2a4a2a;border-radius:8px;background:#0f1610">
     <summary style="font-size:12px;font-weight:700;color:#9fd09f;cursor:pointer;list-style-position:inside">UNLIMITED · ${live.length} buyer(s) · ${liveUses} assessments</summary>
     <div style="margin-top:6px">${rows || '<div style="font-size:11px;color:#8a9a8a">No Unlimited purchases yet.</div>'}</div>
+    ${(() => { const t = d.totals; if (!t) return ''; const $ = v => '$' + (+v || 0).toFixed(2);
+      const cell = (v, l) => `<div style="flex:1 1 30%;min-width:0;text-align:center;padding:4px 2px"><div style="font-size:14px;font-weight:700;color:var(--text)">${v}</div><div style="font-size:10px;color:#8a9a8a">${l}</div></div>`;
+      return `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #2a4a2a;display:flex;flex-wrap:wrap;gap:4px">
+        ${cell($(t.revenueNet), 'revenue (net)')}${cell(t.credits, 'credits used')}${cell(t.creditsPerPurchase, 'credits / purchase')}
+        ${cell($(t.costUsd), 'token cost')}${cell($(t.costPerUser), 'cost / user')}${cell(t.purchases + ' (' + t.paid + ' paid)', 'purchases')}</div>`; })()}
   </details>`;
 }
 function _salesProduct(p) {
@@ -1636,9 +1642,17 @@ function renderSortBar() {
   });
 }
 
+// v7.06 - FAST OPEN. Matt: "freeze the data from the last load". The last
+// Stats and first Items page are kept in this browser and drawn the moment the
+// page opens; the live request still runs and replaces them when it lands.
+function _admCacheGet(k) { try { const v = localStorage.getItem('adm_cache_' + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+function _admCacheSet(k, v) { try { localStorage.setItem('adm_cache_' + k, JSON.stringify(v)); } catch (e) {} }
 async function loadStats() {
+  const _c = _admCacheGet('stats');
+  if (_c && !state.stats) { try { state.stats = _c; renderStats(); } catch (e) {} }
   try {
     state.stats = await api('/api/stats');
+    _admCacheSet('stats', state.stats);
     renderStats();
   } catch (e) {
     document.getElementById('stats-section').innerHTML =
@@ -2019,8 +2033,11 @@ async function loadItems(reset = false) {
   }
   const offset = state.itemsList.length;
   const q = encodeURIComponent(state.itemSearch || '');
+  const _ck = (offset === 0 && !state.itemSearch) ? ('items_' + state.itemsSort + '_' + state.itemsDir) : null;   // v7.06
+  if (_ck) { const _c = _admCacheGet(_ck); if (_c && _c.items) { state.itemsList = _c.items; state.itemsHasMore = _c.hasMore; state.itemsTotal = _c.total; try { renderItemsList(); } catch (e) {} } }
   try {
     const res = await api(`/api/items?sort=${state.itemsSort}&dir=${state.itemsDir}&limit=10&offset=${offset}&q=${q}`);
+    if (_ck) { _admCacheSet(_ck, res); state.itemsList = []; }
     state.itemsList = state.itemsList.concat(res.items);
     state.itemsHasMore = res.hasMore;
     state.itemsTotal = res.total;

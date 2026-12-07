@@ -110,7 +110,8 @@ export default async function handler(req, res) {
 
     const db = getFirestore();
 
-    const usersSnap = await db.collection('users').get();
+    // v7.06 - SPEED: only the fields this page reads, not whole user / item docs.
+    const usersSnap = await db.collection('users').select('assessmentCredits', 'createdAt').get();
     const accounts = { total: usersSnap.size, day: 0, week: 0, month: 0 };
     // S22: per-day tallies for the signups + assessments charts. Gathered in the
     // loops that already walk every doc, so they cost nothing extra.
@@ -131,7 +132,7 @@ export default async function handler(req, res) {
       if (ms >= cutoffs.month) accounts.month++;
     }
 
-    const itemsSnap = await db.collectionGroup('items').get();
+    const itemsSnap = await db.collectionGroup('items').select('roboGradeDate', 'dateAcquired', 'deepRefundAt', 'clientPlatform').get();
     const items = { total: itemsSnap.size, day: 0, week: 0, month: 0 };
     // S21: assessment platform mix (iOS / Android / PWA-web) from the client stamp.
     // Only items saved since the stamp shipped carry clientPlatform; older ones are

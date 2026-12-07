@@ -2874,6 +2874,24 @@ export function ensureStylesInjected() {
   /* The restoration check mark is inline-styled purple. */
   .mono .rg-num-wrap span { color: #000 !important; }
   .mono .rg-plus { color: #000 !important; opacity: 1 !important; }
+  /* v7.06, Matt: THERMAL - THE SCORE BOX IS INVERTED, ON EVERY LABEL TYPE.
+     Solid black box, white grade (Case, Wide, Square, Large, the Case
+     fold-over chip, and Card). It stands out the way the grade should.
+     (Earlier note: a big filled block costs heat and can smudge on a thermal
+     head - test-print it.) Specificity .mono .score-box .x (0,3,0) beats the
+     .mono .rg-num family above (0,2,0). */
+  .mono .score-box { background: #000 !important; border-color: #000 !important; }
+  .mono .score-box .rg-word,
+  .mono .score-box .rg-num,
+  .mono .score-box .rg-v,
+  .mono .score-box .rg-plus,
+  .mono .score-box .rg-prec,
+  .mono .score-box .rg-num-wrap span { color: #fff !important; }
+  .mono .score-box .rg-stars svg path { fill: #fff !important; }
+  .mono .wrap-strip .ws-score { background: #000 !important; border-color: #000 !important; color: #fff !important; }
+  .rg-label-card.mono .rgc-score { background: #000 !important; border-color: #000 !important; }
+  .rg-label-card.mono .rgc-score * { color: #fff !important; }
+  .rg-label-card.mono .rgc-score svg path { fill: #fff !important; }
 
   /* Rules: the divider and the info-upper border, black and 2px so they
      survive the head. */

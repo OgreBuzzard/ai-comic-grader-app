@@ -76,8 +76,8 @@ export default async function handler(req, res) {
 
     // User info (name / code / current credit balance) + per-user book counts.
     const [usersSnap, itemsSnap, purchSnap] = await Promise.all([
-      db.collection('users').get(),
-      db.collectionGroup('items').get(),
+      db.collection('users').select('displayName', 'email', 'transferCode', 'assessmentCredits').get(),   // v7.06: fields used only
+      db.collectionGroup('items').select().get(),   // v7.06: refs only - just counting books per user
       db.collection('purchases').get(),
     ]);
     const uinfo = {};

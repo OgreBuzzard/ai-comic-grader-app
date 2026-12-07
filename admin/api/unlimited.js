@@ -12,6 +12,32 @@ function parseServiceAccount() {
   catch { return JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); }
 }
 
+// v7.06: a week's window [first use, end) for matching cost rows, and a
+// purchase's net (what Robograder keeps) - same rules as stats.js.
+const _H = 3600 * 1000;
+function _win(x, now) {
+  if (!x) return null;
+  const first = Date.parse(x.originalStartedAt || x.startedAt || '') || null;
+  if (!first) return null;
+  const shifted = Date.parse(x.startedAt || '') || first;
+  let end = shifted + 360 * _H;
+  if (x.revokedAt) end = Math.min(end, Date.parse(x.revokedAt) || end);
+  return [first, end];
+}
+const _STORE_CENTS = { 'app.robograder.unlimited.week': 14999 };
+function _net(p) {
+  if (!p || p.refunded) return 0;
+  if (p.source === 'ios_iap' || p.source === 'android_play') {
+    if (p.environment && p.environment !== 'Production') return 0;
+    const amt = _STORE_CENTS[p.productId] || 0;
+    const ms = (p.createdAt && typeof p.createdAt.toMillis === 'function') ? p.createdAt.toMillis() : (Date.parse(p.createdAt || '') || p.createdAtMs || Date.now());
+    const keep = p.source === 'android_play' ? 0.85 : (ms >= Date.UTC(2026, 7, 14) ? 0.85 : 0.70);
+    return +(amt * keep / 100).toFixed(2);
+  }
+  const amt = Math.max(0, (p.amountCents || 0) - (p.taxCents || 0));
+  return amt ? +(Math.max(0, amt - (amt * 0.029 + 30)) / 100).toFixed(2) : 0;
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -59,10 +85,47 @@ export default async function handler(req, res) {
         startBy: startBy ? new Date(startBy).toISOString() : null, uses: x.uses || 0, usesByKind: x.usesByKind || {},
         revokedAt: x.revokedAt || null, revokeReason: x.revokeReason || null,
         blocked: !!u.unlimitedBlocked, credits: u.assessmentCredits ?? null,
-        pastWeeks: (Array.isArray(u.unlimitedHistory) ? u.unlimitedHistory : []).map(h => ({ purchasedAt: h.purchasedAt, uses: h.uses || 0, usesByKind: h.usesByKind || {}, revokedAt: h.revokedAt || null }))
+        pastWeeks: (Array.isArray(u.unlimitedHistory) ? u.unlimitedHistory : []).map(h => ({ purchasedAt: h.purchasedAt, uses: h.uses || 0, usesByKind: h.usesByKind || {}, revokedAt: h.revokedAt || null, purchaseId: h.purchaseId || null, _w: _win(h, now) })),
+        purchaseId: x.purchaseId || null, _w: _win(x, now)
       };
     }).sort((a, b) => String(b.purchasedAt).localeCompare(String(a.purchasedAt)));
-    return res.status(200).json({ ok: true, count: rows.length, totalUses: rows.reduce((s, r) => s + r.uses, 0), rows });
+
+    // v7.06 (Matt): per purchase - what it earned (after Apple / Google /
+    // Stripe), the credits it consumed (Main/Deep/Full 1, Batch 3) and its token
+    // cost; plus totals. Refunded weeks earn nothing and are left out of totals.
+    const weeks = [];
+    for (const r of rows) { weeks.push({ row: r, w: r, uid: r.uid }); for (const p of r.pastWeeks) weeks.push({ row: r, w: p, uid: r.uid }); }
+    const pids = [...new Set(weeks.map(x => x.w.purchaseId).filter(Boolean))];
+    const pdocs = {};
+    if (pids.length) {
+      const snaps = await db.getAll(...pids.map(id => db.collection('purchases').doc(String(id))));
+      snaps.forEach(sn => { if (sn.exists) pdocs[sn.id] = sn.data(); });
+    }
+    const costRows = {};
+    await Promise.all([...new Set(rows.map(r => r.uid))].map(async uid => {
+      const t = await db.collection('assessment_timings').where('uid', '==', uid).select('createdAt', 'costUsd', 'unlimited', 'kind').get();
+      costRows[uid] = t.docs.map(d => d.data() || {}).filter(r => r.unlimited === true || r.kind === 'batchpass')
+        .map(r => ({ t: Date.parse(r.createdAt || ''), c: Number(r.costUsd) || 0 })).filter(r => r.t);
+    }));
+    const tot = { purchases: 0, paid: 0, users: 0, revenueNet: 0, credits: 0, costUsd: 0 };
+    const users = new Set();
+    for (const { w, uid } of weeks) {
+      const k = w.usesByKind || {};
+      w.creditsUsed = (k.main || 0) + (k.deep || 0) + (k.full || 0) + 3 * (k.batch || 0);
+      const win = w._w;
+      w.costUsd = win ? +((costRows[uid] || []).filter(r => r.t >= win[0] && r.t < win[1]).reduce((s, r) => s + r.c, 0)).toFixed(2) : 0;
+      w.revenueNet = _net(pdocs[w.purchaseId]);
+      delete w._w;
+      if (w.revokedAt || (w.status === 'refunded') || (w.purchaseId && pdocs[w.purchaseId] && pdocs[w.purchaseId].refunded)) continue;
+      tot.purchases++; if (w.revenueNet > 0) tot.paid++;
+      tot.revenueNet += w.revenueNet; tot.credits += w.creditsUsed; tot.costUsd += w.costUsd; users.add(uid);
+    }
+    tot.users = users.size;
+    tot.revenueNet = +tot.revenueNet.toFixed(2); tot.costUsd = +tot.costUsd.toFixed(2);
+    tot.creditsPerPurchase = tot.purchases ? +(tot.credits / tot.purchases).toFixed(1) : 0;
+    tot.costPerUser = tot.users ? +(tot.costUsd / tot.users).toFixed(2) : 0;
+    tot.revenuePerUser = tot.users ? +(tot.revenueNet / tot.users).toFixed(2) : 0;
+    return res.status(200).json({ ok: true, count: rows.length, totalUses: rows.reduce((s, r) => s + r.uses, 0), rows, totals: tot });
   } catch (e) {
     return res.status(500).json({ error: String((e && e.message) || e) });
   }
