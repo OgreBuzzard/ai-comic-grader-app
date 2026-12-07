@@ -104,8 +104,8 @@ const LABEL_FORMATS = {
     // S22 — SINGLE-LABEL CASE IS A DIFFERENT PIECE OF STOCK.
     // Nobody makes a 4" x 1.333" thermal roll. The roll Matt bought is 4" x 2",
     // so a single Case label prints on that while the Avery 5162 SHEET keeps
-    // its 1.333". Same design, 0.67" (192px) taller, and the extra height is
-    // the fold-over: it wraps the top of the case and covers the back.
+    // its 1.333". v7.04: laid out for the Robocase band - 1.5" face, the
+    // band's top edge, ~0.17" down the back. See .rg-label-l.tall.
     // Kept as a variant of 'small-l' rather than a new size: the format list is
     // what the size chips render from, and a second Case chip would make the
     // user choose between two things that are the same label.
@@ -1600,34 +1600,42 @@ export function ensureStylesInjected() {
      that when the label is folded the two gradients run the same way as the
      eye travels down the front and up the back. */
   .rg-label-l.tall { height: 576px; }
+  /* v7.04, Matt - ROBOCASE LAYOUT. The 4x2 roll label folds TWICE round the
+     Robocase label band: 1.5in down the front, the band's 8.5mm top edge, and
+     the remaining ~0.17in down into the shallow indent on the back.
+       0 ..  48px  back wrap (blank, gradient inverted)
+      48 ..  55px  upper fold (the chip row's border-top)
+      55 .. 137px  top strip (the chip row) - sits on the band's top edge
+     137 .. 144px  lower fold
+     144 .. 576px  face, 432px = 1.5in
+     The Avery 5162 SHEET (.rg-label-l without .tall) is untouched. */
+  .rg-label-l .fold-back { display: none; }
   .rg-label-l.tall .fold-back {
     display: block;
     position: absolute;
-    /* v6.31: 192 -> 129, tracking the raised chip row. */
-    left: 0; right: 0; top: 0; height: 129px;
+    left: 0; right: 0; top: 0; height: 48px;
     background: linear-gradient(0deg, #c97a14 0%, #dd9430 38%, #e8b571 100%);
   }
-  .rg-label-l .fold-back { display: none; }
-  .rg-label-l.tall .face { top: 282px; }
-  /* v6.31: the chip row is 0.5in - 144px at 288dpi - measured from the top of
-     the UPPER thick bar to the top of the lower one. The lower bar does NOT
-     move (273px): it is the fold the user makes first, and every label already
-     printed is creased there. So the upper bar rises instead, 273 - 144 = 129,
-     and the blank fold-over panel above it shrinks to suit.
-     The row's border-top IS the upper bar, so top and height define both. With
-     box-sizing:border-box and align-items:center the text centres in the 137px
-     BETWEEN the bars, not in the row including its own border. */
-  .rg-label-l.tall .wrap-strip { top: 129px; height: 144px; }
-  /* Moves down with the chip row rather than being hidden: the 4x2 stock folds
-     TWICE and this is the second one. */
-  .rg-label-l.tall .fold-guide { top: 273px; }
-  /* The FOLD. A thick rule across the top of the chip row: this is the line
-     the label bends on, and it is the only thing on the label that is an
-     instruction rather than information, so it is heavier than the hairlines
-     everywhere else. */
-  .rg-label-l.tall .wrap-strip {
-    border-top: 7px solid #2a3a18;
+  .rg-label-l.tall .wrap-strip { top: 48px; height: 89px; border-top: 7px solid #2a3a18; }
+  .rg-label-l.tall .fold-guide { top: 137px; }
+  .rg-label-l.tall .face { top: 144px; height: 432px; }
+  /* Score box 252 -> 392 (x1.556), scaled as a unit so every interior size
+     keeps its proportions. 20px top and bottom. */
+  .rg-label-l.tall .score-box {
+    top: 20px;
+    transform: scale(1.556);
+    transform-origin: 0 0;
   }
+  /* Text column x=430..870, ~350px tall above the meta band. */
+  .rg-label-l.tall .info { left: 430px; top: 14px; right: 282px; bottom: 10px; }
+  .rg-label-l.tall .info-upper { max-height: 352px; }
+  /* Right column: the figure (or price) stacked on the QR, both centred on
+     x=1001. QR 926..1076 (right:76). The meta band ends at the QR's right
+     edge, 870 + 206; the rule stops 30px short of the QR's left edge,
+     896 - 430 = 466 - on thermal too (see the .mono override). */
+  .rg-label-l.tall .qr-col { right: 76px; }
+  .rg-label-l.tall .info-lower { right: -206px; background-size: 466px 1px; }
+  .rg-label-l.tall .rg-art { right: 36px; bottom: 222px; width: 230px; height: 200px; }
   .rg-label-l .face {
     position: absolute;
     left: 0; right: 0;
@@ -2878,6 +2886,7 @@ export function ensureStylesInjected() {
     background-image: linear-gradient(#000, #000) !important;
     background-size: 644px 2px !important;
   }
+  .rg-label-l.tall.mono .info-lower { background-size: 466px 2px !important; }
   .rg-label-square.mono .info-lower {
     border-top: none !important;
     background-image: linear-gradient(#000, #000) !important;
@@ -4450,7 +4459,7 @@ export function renderLabelMarkup(comic, opts) {
   // render correctly within the bottom 288px of the 384px canvas. For all
   // other sizes the face wrapper is omitted and the children sit directly
   // in the label canvas (unchanged behavior).
-  // S22: the extra 0.67in of the 4x2 single-label stock. Blank by design.
+  // v7.04: the 4x2 single label's last 48px wraps down the back of the Robocase band.
   const foldBack = (isSmallL && _singleMode) ? '<div class="fold-back"></div>' : '';
   const faceOpen  = isSmallL ? '<div class="face">' : '';
   const faceClose = isSmallL ? '</div>'             : '';
@@ -4589,11 +4598,16 @@ export function fitLabelText(container) {
     }
     // +0.01 absorbs sub-pixel line heights (1.12 x 28 = 31.36) so a line that
     // exactly fits is not rounded away.
-    if (Math.floor(m.avail / m.lh + 0.01) < 1) {
+    if (Math.floor((m.avail + 0.5) / m.lh + 0.01) < 1) {
       info.classList.add('squeeze');
       m = measure();
     }
-    const lines = Math.max(1, Math.floor(m.avail / m.lh + 0.01));
+    // v7.04: +0.5px as well. clientHeight is an INTEGER, so three lines of a
+    // 33.8px line box (101.4) read as 101, 101/33.8 = 2.988, and the +0.01
+    // alone floored it to two - the third line was cut with an ellipsis while
+    // it fitted. Harmless at one or two lines, which is why it never showed;
+    // the 1.67in Robocase face is the first layout with room for three.
+    const lines = Math.max(1, Math.floor((m.avail + 0.5) / m.lh + 0.01));
     // max-height sizes the CONTENT box, so the padding (if any) is added on
     // top of this and the clip lands at lines * lh + pb - the same boundary
     // avail was measured from.
