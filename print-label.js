@@ -104,8 +104,8 @@ const LABEL_FORMATS = {
     // S22 — SINGLE-LABEL CASE IS A DIFFERENT PIECE OF STOCK.
     // Nobody makes a 4" x 1.333" thermal roll. The roll Matt bought is 4" x 2",
     // so a single Case label prints on that while the Avery 5162 SHEET keeps
-    // its 1.333". v7.04: laid out for the Robocase band - 1.5" face, the
-    // band's top edge, ~0.17" down the back. See .rg-label-l.tall.
+    // its 1.333". v7.07: laid out for the Robocase band - 1.333" face, the
+    // band's top edge, ~0.33" down the back. See .rg-label-l.tall.
     // Kept as a variant of 'small-l' rather than a new size: the format list is
     // what the size chips render from, and a second Case chip would make the
     // user choose between two things that are the same label.
@@ -1601,41 +1601,43 @@ export function ensureStylesInjected() {
      eye travels down the front and up the back. */
   .rg-label-l.tall { height: 576px; }
   /* v7.04, Matt - ROBOCASE LAYOUT. The 4x2 roll label folds TWICE round the
-     Robocase label band: 1.5in down the front, the band's 8.5mm top edge, and
-     the remaining ~0.17in down into the shallow indent on the back.
-       0 ..  48px  back wrap (blank, gradient inverted)
-      48 ..  55px  upper fold (the chip row's border-top)
-      55 .. 137px  top strip (the chip row) - sits on the band's top edge
-     137 .. 144px  lower fold
-     144 .. 576px  face, 432px = 1.5in
+     Robocase label band: 1.333in down the front, the band's 8.5mm top edge,
+     and the remaining ~0.33in down into the indent on the back.
+     v7.07, Matt: face 1.5in -> 1.333in so the slab stays under CGC's 327mm
+     height; the 0.17in moves to the back wrap.
+       0 ..  96px  back wrap (blank, gradient inverted)
+      96 .. 103px  upper fold (the chip row's border-top)
+     103 .. 185px  top strip (the chip row) - sits on the band's top edge
+     185 .. 192px  lower fold
+     192 .. 576px  face, 384px = 1.333in
      The Avery 5162 SHEET (.rg-label-l without .tall) is untouched. */
   .rg-label-l .fold-back { display: none; }
   .rg-label-l.tall .fold-back {
     display: block;
     position: absolute;
-    left: 0; right: 0; top: 0; height: 48px;
+    left: 0; right: 0; top: 0; height: 96px;
     background: linear-gradient(0deg, #c97a14 0%, #dd9430 38%, #e8b571 100%);
   }
-  .rg-label-l.tall .wrap-strip { top: 48px; height: 89px; border-top: 7px solid #2a3a18; }
-  .rg-label-l.tall .fold-guide { top: 137px; }
-  .rg-label-l.tall .face { top: 144px; height: 432px; }
-  /* Score box 252 -> 392 (x1.556), scaled as a unit so every interior size
+  .rg-label-l.tall .wrap-strip { top: 96px; height: 89px; border-top: 7px solid #2a3a18; }
+  .rg-label-l.tall .fold-guide { top: 185px; }
+  .rg-label-l.tall .face { top: 192px; height: 384px; }
+  /* Score box 252 -> 344 (x1.365), scaled as a unit so every interior size
      keeps its proportions. 20px top and bottom. */
   .rg-label-l.tall .score-box {
     top: 20px;
-    transform: scale(1.556);
+    transform: scale(1.365);
     transform-origin: 0 0;
   }
-  /* Text column x=430..870, ~350px tall above the meta band. */
-  .rg-label-l.tall .info { left: 430px; top: 14px; right: 282px; bottom: 10px; }
-  .rg-label-l.tall .info-upper { max-height: 352px; }
+  /* Text column x=382..870, ~300px tall above the meta band. */
+  .rg-label-l.tall .info { left: 382px; top: 14px; right: 282px; bottom: 10px; }
+  .rg-label-l.tall .info-upper { max-height: 304px; }
   /* Right column: the figure (or price) stacked on the QR, both centred on
      x=1001. QR 926..1076 (right:76). The meta band ends at the QR's right
      edge, 870 + 206; the rule stops 30px short of the QR's left edge,
-     896 - 430 = 466 - on thermal too (see the .mono override). */
+     896 - 382 = 514 - on thermal too (see the .mono override). */
   .rg-label-l.tall .qr-col { right: 76px; }
-  .rg-label-l.tall .info-lower { right: -206px; background-size: 466px 1px; }
-  .rg-label-l.tall .rg-art { right: 36px; bottom: 222px; width: 230px; height: 200px; }
+  .rg-label-l.tall .info-lower { right: -206px; background-size: 514px 1px; }
+  .rg-label-l.tall .rg-art { right: 36px; bottom: 222px; width: 230px; height: 152px; }
   .rg-label-l .face {
     position: absolute;
     left: 0; right: 0;
@@ -2904,7 +2906,7 @@ export function ensureStylesInjected() {
     background-image: linear-gradient(#000, #000) !important;
     background-size: 644px 2px !important;
   }
-  .rg-label-l.tall.mono .info-lower { background-size: 466px 2px !important; }
+  .rg-label-l.tall.mono .info-lower { background-size: 514px 2px !important; }
   .rg-label-square.mono .info-lower {
     border-top: none !important;
     background-image: linear-gradient(#000, #000) !important;
