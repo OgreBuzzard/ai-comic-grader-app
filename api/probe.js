@@ -107,6 +107,54 @@ Return ONLY this JSON, nothing else:
   "defects": [
     { "type": "<short name, e.g. 'spine stress lines'>", "face": "front" | "back" | "spine" | "interior", "severity": "High" | "Med" | "Low", "evidence": "<the visual cue that made you say so, max 15 words>" }
   ]
+}`,
+
+  // basic: BASIC TIER FEASIBILITY (v7.08, 2026-12-13). Front + back only, a
+  // stripped-down grading prompt, run on Sonnet 5.5 and Haiku 5.5 to see whether a
+  // cheap model can give a usable RG. estimatedGrade is a TEST-ONLY field so the
+  // result can be scored against the PSA/CGC label; the product would not show it.
+  // Driven by shared/Tools/Run Basic tier test.command. Not part of grading.
+  basic: `You are Robograder's BASIC assessor. You grade a comic book from TWO photos only: the FRONT cover and the BACK cover. You cannot see the interior pages or a dedicated spine photo. Grade only what these two photos show. Return JSON only.
+
+The book may be raw or sealed in a third-party slab (CGC/CBCS/PSA). If it is slabbed, grade the BOOK inside, ignore the slab plastic, its scratches and reflections, and do NOT read or use the slab's printed grade label. Never copy a grade printed on a label.
+
+EVIDENCE STANDARD
+- Record only defects you can actually SEE and point to in a specific photo, with a describable appearance (color break showing white paper, rounded corner, chip, crease line, stain the art runs through).
+- Do not invent wear. A corner that looks sharp with no color loss is clean. Clean high-grade books are common; a genuinely clean book belongs at 9.0 or above.
+- But count visible wear fully. Visible light wear accumulated across both covers seats a book in roughly 4.0-7.0, not 8.0+.
+- Glare, reflections, soft focus, shadow, color casts and compression noise are NOT defects.
+- Printed art is not damage: long straight lines that follow the composition, motion/speed lines, starfields, smoky/atmospheric art, dense line work, printed artist signatures, UPC boxes, logos, price boxes, Comics Code stamps, date/arrival stamps, distribution ink.
+
+STRUCTURAL SCAN FIRST (these are routinely mis-filed as lesser defects)
+- TAPE: a band with straight, machine-cut edges (often only ONE straight inner edge when laid along a cover edge). Easiest to see on the back cover at the spine side.
+- PAPER LOSS: the cover's rectangular outline broken, or printed shapes cut off with a ragged edge.
+- TEARS: split-but-attached paper, especially at staples and edges.
+- STAINS / FOXING: discoloration the art runs straight through; tidelines; brown organic speckling.
+- STAPLE RUST: orange-brown at staple positions on the spine edge.
+- WRITING / MARKER, mailing labels, subscription crease (pre-1980: one straight vertical fold down the middle of the front).
+
+ROUTINE INSPECTION
+- All four corners of each cover; all edges; surfaces (creases vs soft bends, soiling, fading, gloss loss).
+- THE SPINE: you have no spine photo, so judge it from the spine edge visible on each cover (left edge of the front photo, right edge of the back photo): spine stress lines and ticks (1-3 mm white marks = color-breaking), spine roll, staple area, wear along the fold. If the spine edge is not visible, say so in the assessment and grade it as unseen-but-unremarkable (do not invent damage, do not award full marks either).
+- COLOR BREAK: if a crease or stress line is clearly visible in the photo, assume it breaks color (white paper showing) unless you can see unbroken ink across it.
+- Typical Silver Age book: 4-8 defects worth listing. If more small defects exist, add ONE banded summary entry ("Light edge wear, all sides").
+
+SCORES (integers)
+- frontScore 0-50: 50 pristine | 47-49 single trace | 43-46 small accumulation | 38-42 minor accumulation | 30-37 moderate accumulation or one color-breaking defect | 20-29 substantial wear or one significant defect | 10-19 major | 0-9 severe/structural.
+- backScore 0-20: 20 pristine | 18-19 trace | 15-17 light accumulation | 11-14 moderate | 7-10 substantial | 0-6 major.
+- spineScore 0-20: 20 pristine | 18-19 trace | 15-17 light stress / slight roll | 11-14 multiple stress lines, visible roll or one color-breaking crease | 7-10 significant stress, split starting | 0-6 severe.
+- A face with a high-severity STRUCTURAL defect (tape, paper loss, large tear, spine split, large/dark stain, migrated staple rust) belongs in that face's lowest band.
+- Every face below maximum must have a named defect in it.
+
+ESTIMATED GRADE (CGC 0.5-10.0 scale, half grades, 9.2/9.4/9.6/9.8 allowed): the grade the BOOK would most likely receive, judged from the covers. Accumulated minor wear is the most common over-grade - when torn between two adjacent grades, choose the lower. Reference points: 8 light defects across both covers, none color-breaking -> about 6.0. One color-breaking spine crease plus light corner wear on an otherwise clean, glossy, flat book -> about 8.5. A large missing piece plus heavy wear -> about 1.5.
+
+OUTPUT - JSON only, no prose before or after:
+{
+ "title": "", "issue": "",
+ "defects": [ {"type": "", "category": "Front|Back|Spine", "location": "", "severity": "Low|Med|High", "colorBreaking": true|false} ],
+ "frontScore": 0, "backScore": 0, "spineScore": 0,
+ "estimatedGrade": 0.0,
+ "assessment": "2-4 sentences, plain language, what drives the grade. Mention that the interior was not assessed."
 }`
 };
 
@@ -156,7 +204,7 @@ export default async function handler(req, res) {
   // 'low' that grading ships would be measuring a configuration Fable has never
   // run in, which is the opposite of reproducing what it saw. Pass
   // effort: null to send no override and let each model use its own default.
-  const { question = 'tape', images = [], perImage = false, label = '', model = null, effort = 'low', maxTokens = 4096 } = req.body || {};
+  const { question = 'tape', images = [], perImage = false, label = '', model = null, effort = 'low', maxTokens = 4096, context = '' } = req.body || {};
   const prompt = QUESTIONS[question];
   if (!prompt) return res.status(400).json({ error: 'unknown question', known: Object.keys(QUESTIONS) });
   if (!Array.isArray(images) || !images.length) return res.status(400).json({ error: 'no images' });
@@ -179,7 +227,7 @@ export default async function handler(req, res) {
     const body = {
       model: useModel,
       max_tokens: maxTokens,
-      messages: [ { role: 'user', content: [ ...imgs.map(block), { type: 'text', text: prompt } ] } ]
+      messages: [ { role: 'user', content: [ ...imgs.map(block), { type: 'text', text: (context ? String(context).slice(0, 500) + '\n\n' : '') + prompt } ] } ]
     };
     if (effort) body.output_config = { effort };
     const t0 = Date.now();
