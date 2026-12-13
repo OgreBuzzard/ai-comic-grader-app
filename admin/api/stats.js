@@ -95,6 +95,11 @@ export default async function handler(req, res) {
     // says whether a figure is worth reading.
     const _kindBucket = () => ({ day: { cents: 0, n: 0 }, week: { cents: 0, n: 0 }, month: { cents: 0, n: 0 } });
     const costByKind = { main: _kindBucket(), deep: _kindBucket(), all: _kindBucket() };
+    // Admin 2026-12-13: Basic (free, api/assess_basic.js) has its own bucket and is kept OUT
+    // of Cost / Assessment, which is about credit-charging assessments only.
+    // Probes (calibration/diagnostic) are kept out of it for the same reason.
+    const basicCost = _kindBucket();
+    const _uncharged = k => k === 'slabcheck' || k === 'basic' || k === 'probe';
     const _addKind = (bucket, ms, cents) => {
       if (Number.isNaN(ms)) return;
       if (ms >= cutoffs.day)   { bucket.day.cents += cents;   bucket.day.n++; }
@@ -111,16 +116,15 @@ export default async function handler(req, res) {
     const db = getFirestore();
 
     // v7.06 - SPEED: only the fields this page reads, not whole user / item docs.
-    const usersSnap = await db.collection('users').select('assessmentCredits', 'createdAt').get();
+    // Admin 2026-12-13: assessmentCredits no longer read - the Credits Outstanding card is gone (Matt).
+    const usersSnap = await db.collection('users').select('createdAt').get();
     const accounts = { total: usersSnap.size, day: 0, week: 0, month: 0 };
     // S22: per-day tallies for the signups + assessments charts. Gathered in the
     // loops that already walk every doc, so they cost nothing extra.
     const signupsByDay = {};
     const itemsByDay = {};
-    let creditsOutstanding = 0; // total unused credits sitting in all user accounts
     for (const doc of usersSnap.docs) {
       const d = doc.data();
-      creditsOutstanding += (d.assessmentCredits || 0);
       const ms = Date.parse(d.createdAt || '');
       if (Number.isNaN(ms)) continue;
       if (ms >= cutoffs.month) {
@@ -298,15 +302,16 @@ export default async function handler(req, res) {
           if (ms >= cutoffs.week) spend.weekCents += cents;
           if (ms >= cutoffs.month) { spend.monthCents += cents; const k = new Date(ms).toISOString().slice(0, 10); spendByDay[k] = (spendByDay[k] || 0) + cents; }
         }
-        if (t.kind !== 'slabcheck' && cost > 0 && !Number.isNaN(ms)) {
+        if (t.kind === 'basic' && !Number.isNaN(ms)) _addKind(basicCost, ms, cents);
+        if (!_uncharged(t.kind) && cost > 0 && !Number.isNaN(ms)) {
           if (ms >= cutoffs.day) { assessCost.day.cents += cents; assessCost.day.n++; }
           if (ms >= cutoffs.week) { assessCost.week.cents += cents; assessCost.week.n++; }
           if (ms >= cutoffs.month) { assessCost.month.cents += cents; assessCost.month.n++; }
         }
-        if (t.kind !== 'slabcheck' && cost > 0 && costs.length < 100) costs.push(cost);
+        if (!_uncharged(t.kind) && cost > 0 && costs.length < 100) costs.push(cost);
         // v6.54: per-kind cost. Same filter as assessCost above (a real
         // assessment that cost money), then split by kind.
-        if (t.kind !== 'slabcheck' && cost > 0 && !Number.isNaN(ms)) {
+        if (!_uncharged(t.kind) && cost > 0 && !Number.isNaN(ms)) {
           const _k = t.kind || t.creditPendingLabel || null;
           _addKind(costByKind.all, ms, cents);
           if (_k === 'main') _addKind(costByKind.main, ms, cents);
@@ -350,14 +355,15 @@ export default async function handler(req, res) {
       }
       if (costs.length) avgAssessmentCost = costs.reduce((a, b) => a + b, 0) / costs.length;
     } catch (e) { console.warn('[admin-stats] timings read skipped:', e.message); }
-    const creditLiability = +(creditsOutstanding * avgAssessmentCost).toFixed(2);
 
     // Infra cost estimates layered on top of the Anthropic API spend so the
     // dashboard reflects true burn. Tune these two constants as usage changes:
     // Firebase ~$1/day; Vercel $20/mo amortized to ~$0.66/day.
     // Pure Anthropic API window sums, captured BEFORE infra is layered on, so the
     // Spending breakdown can show API on its own line.
-    const apiDayCents = spend.dayCents, apiWeekCents = spend.weekCents, apiMonthCents = spend.monthCents;
+    // Admin 2026-12-13: Basic gets its own Spending line, so it comes OUT of the API line
+    // (the total and Profit still include it - it is real spend).
+    const apiDayCents = spend.dayCents - basicCost.day.cents, apiWeekCents = spend.weekCents - basicCost.week.cents, apiMonthCents = spend.monthCents - basicCost.month.cents;
 
     // "Site" (infra) estimates. Firebase ~$1/day; Vercel $20/mo (~$0.66/day);
     // robograder.app domain ~$18/yr (~$0.05/day). Tune as usage changes.
@@ -541,6 +547,8 @@ export default async function handler(req, res) {
       // spend or the $16/day/platform fallback, and there was no way to tell.
       ads:  { ...spendAds, source: (adInfo && adInfo.source) || { meta: 'missing', google: 'missing' },
               meta: (adInfo && adInfo.meta) || null, google: (adInfo && adInfo.google) || null },
+      basic: { dayCents: basicCost.day.cents, weekCents: basicCost.week.cents, monthCents: basicCost.month.cents,
+               n: { day: basicCost.day.n, week: basicCost.week.n, month: basicCost.month.n } },
       sub:  { dayCents: devCost.dayCents, weekCents: devCost.weekCents, monthCents: devCost.monthCents },
       site: { dayCents: INFRA_DAILY, weekCents: INFRA_DAILY * 7, monthCents: INFRA_DAILY * 30 },
     };
@@ -560,7 +568,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       accounts, items, platforms, revenue, spend, spendBreakdown, series, devCost,
-      credits: { outstanding: creditsOutstanding, avgAssessmentCost: +avgAssessmentCost.toFixed(4), liability: creditLiability },
+      credits: { avgAssessmentCost: +avgAssessmentCost.toFixed(4) },
       perCredit: {
         day: perCredit.day.credits ? +(perCredit.day.net / 100 / perCredit.day.credits).toFixed(4) : null,
         week: perCredit.week.credits ? +(perCredit.week.net / 100 / perCredit.week.credits).toFixed(4) : null,

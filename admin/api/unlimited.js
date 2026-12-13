@@ -109,6 +109,9 @@ export default async function handler(req, res) {
     }));
     const tot = { purchases: 0, paid: 0, users: 0, revenueNet: 0, credits: 0, costUsd: 0 };
     const users = new Set();
+    // Cost/user counts only paid weeks that were started and used at least once
+    // (gifted weeks and never-started weeks would drag the average down).
+    const costUsers = new Set(); let costPaidUsed = 0;
     for (const { w, uid } of weeks) {
       const k = w.usesByKind || {};
       w.creditsUsed = (k.main || 0) + (k.deep || 0) + (k.full || 0) + 3 * (k.batch || 0);
@@ -119,11 +122,12 @@ export default async function handler(req, res) {
       if (w.revokedAt || (w.status === 'refunded') || (w.purchaseId && pdocs[w.purchaseId] && pdocs[w.purchaseId].refunded)) continue;
       tot.purchases++; if (w.revenueNet > 0) tot.paid++;
       tot.revenueNet += w.revenueNet; tot.credits += w.creditsUsed; tot.costUsd += w.costUsd; users.add(uid);
+      if (w.revenueNet > 0 && (w.uses || 0) >= 1) { costUsers.add(uid); costPaidUsed += w.costUsd; }
     }
     tot.users = users.size;
     tot.revenueNet = +tot.revenueNet.toFixed(2); tot.costUsd = +tot.costUsd.toFixed(2);
     tot.creditsPerPurchase = tot.purchases ? +(tot.credits / tot.purchases).toFixed(1) : 0;
-    tot.costPerUser = tot.users ? +(tot.costUsd / tot.users).toFixed(2) : 0;
+    tot.costPerUser = costUsers.size ? +(costPaidUsed / costUsers.size).toFixed(2) : 0;
     tot.revenuePerUser = tot.users ? +(tot.revenueNet / tot.users).toFixed(2) : 0;
     return res.status(200).json({ ok: true, count: rows.length, totalUses: rows.reduce((s, r) => s + r.uses, 0), rows, totals: tot });
   } catch (e) {

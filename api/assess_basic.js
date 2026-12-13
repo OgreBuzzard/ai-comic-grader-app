@@ -6,8 +6,11 @@
 //     score = their sum (0-90, so a Basic RG tops out at 9.0). No Interior.
 //   - No PG, no page quality, no FMV/eBay lookup, no reference cover, no written
 //     summary, no binding, no signatures. Those are what Main adds.
-//   - Free: no credit is taken. Capped at BASIC_DAILY_LIMIT per rolling 24 hours
+//   - Free: no credit is taken. Capped at BASIC_DAILY_LIMIT (5) per rolling 24 hours
 //     per account (users/{uid}.basicUses, a list of timestamps).
+//   - Gate refusals: NOT_COMIC / FLAGGED use up a Basic AND record a hard strike;
+//     CROP_FAILURE gives the Basic back and records a soft strike. Strikes and
+//     lockouts are Main's rules (lib/strikes.js), so Basic is no way around them.
 //
 // The prompt is lib/basic_prompt.js: Main's prompt with parts removed, built at
 // run time, so fixes to Main's checks reach Basic automatically.
@@ -23,8 +26,9 @@ import { buildBasicPrompt } from '../lib/basic_prompt.js';
 import { BASIC_MODEL, BASIC_MODELS_ALLOWED, costOf } from '../lib/model.js';
 import { ROBOGRADE_VERSION } from '../lib/version.js';
 import { getAdminDb, verifyUidFromAuthHeader, applyCors } from '../lib/batch_common.js';
+import { lockoutResponse, recordGateStrike } from '../lib/strikes.js';
 
-export const BASIC_DAILY_LIMIT = 20;
+export const BASIC_DAILY_LIMIT = 5;   // Matt 2026-12-13: was 20; ~1.6¢ a grade on Sonnet adds up
 const DAY_MS = 24 * 3600 * 1000;
 
 function mediaTypeOf(mt) {
@@ -61,12 +65,15 @@ export default async function handler(req, res) {
   try {
     const out = await db.runTransaction(async tx => {
       const snap = await tx.get(uRef);
+      const lock = lockoutResponse(snap.exists ? snap.data() : null);
+      if (lock) return { locked: lock };
       const recent = ((snap.exists && snap.data().basicUses) || []).filter(t => typeof t === 'number' && t > stamp - DAY_MS);
       if (recent.length >= BASIC_DAILY_LIMIT) return { limited: true, resetsAt: Math.min(...recent) + DAY_MS };
       recent.push(stamp);
       tx.set(uRef, { basicUses: recent }, { merge: true });
       return { limited: false, left: BASIC_DAILY_LIMIT - recent.length };
     });
+    if (out.locked) return res.status(out.locked.status).json(out.locked.body);
     if (out.limited) {
       return res.status(429).json({
         error: 'basic_daily_limit',
@@ -151,8 +158,9 @@ export default async function handler(req, res) {
     return res.status(502).json({ error: 'basic_failed', message: 'The assessment did not complete. Please try again. Nothing was used.' });
   }
   if (parsed.gateResult && parsed.gateResult !== 'COMIC') {
-    if (parsed.gateResult === 'CROP_FAILURE') await giveBack('crop failure');   // an honest photo mistake costs nothing
-    return res.status(200).json({ ...parsed, tier: 'basic', basicUsesLeft: parsed.gateResult === 'CROP_FAILURE' ? usesLeft + 1 : usesLeft });
+    if (parsed.gateResult === 'CROP_FAILURE') await giveBack('crop failure');   // someone learning the photos is not charged
+    const lockout = await recordGateStrike(uRef, parsed.gateResult, parsed.gateReason);
+    return res.status(200).json({ ...parsed, tier: 'basic', lockout, basicUsesLeft: parsed.gateResult === 'CROP_FAILURE' ? usesLeft + 1 : usesLeft });
   }
 
   const frontScore = clampInt(parsed.frontScore, 0, 50);

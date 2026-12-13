@@ -72,6 +72,24 @@ const PAIRS = [
     why: 'turning tabs off in the app without the public page is a half-off state',
     a: { file: 'index.html',   re: /const\s+TABS_ENABLED\s*=\s*(true|false)/ },
     b: { file: 'public.html',  re: /const\s+PUB_TABS_ENABLED\s*=\s*(true|false)/ }
+  },
+  {
+    what: 'Hard-strike lockout threshold (Main and Basic)',
+    why: 'Basic must not be a way around the abuse lockout',
+    a: { file: 'api/assess.js',   re: /const\s+STRIKE_LOCKOUT_THRESHOLD\s*=\s*(\d+)/ },
+    b: { file: 'lib/strikes.js',  re: /const\s+STRIKE_LOCKOUT_THRESHOLD\s*=\s*(\d+)/ }
+  },
+  {
+    what: 'Soft-strike lockout threshold (Main and Basic)',
+    why: 'Basic must not be a way around the photo-hammering lockout',
+    a: { file: 'api/assess.js',   re: /const\s+STRIKE_SOFT_THRESHOLD\s*=\s*(\d+)/ },
+    b: { file: 'lib/strikes.js',  re: /const\s+STRIKE_SOFT_THRESHOLD\s*=\s*(\d+)/ }
+  },
+  {
+    what: 'Permanent-flag threshold (Main and Basic)',
+    why: 'Basic must not be a way around the account flag',
+    a: { file: 'api/assess.js',   re: /const\s+STRIKE_PERMANENT_THRESHOLD\s*=\s*(\d+)/ },
+    b: { file: 'lib/strikes.js',  re: /const\s+STRIKE_PERMANENT_THRESHOLD\s*=\s*(\d+)/ }
   }
 ];
 

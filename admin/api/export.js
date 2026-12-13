@@ -367,34 +367,42 @@ export default async function handler(req, res) {
     if (aggregate) {
       const normKey = it =>
         `${lc(it.title).replace(/\s+/g, ' ').trim()}|${lc(String(it.issue || '')).replace(/^#/, '').trim()}`;
-      // Most-submitted counts are by DISTINCT USER: dedupe same-account
-      // resubmissions of one book (assume one physical copy per owner), so a
-      // book re-run 5× by the same person counts once, not five times.
-      const titleUsers = {}, issueUsers = {}, users = new Set();
+      // Admin 2026-12-13: rankings are by NUMBER OF ASSESSMENTS run (each stored timing
+      // key is one run; an assessed item with no keys counts as one), top 20.
+      // Average RoboScore is v3, computed from each record by lib/roboscore_v3.js
+      // (the stored roboGrade.score is the legacy v1 sum).
+      let RS = null;
+      try { const mod = await import('../../lib/roboscore_v3.js'); RS = mod.default || mod; }
+      catch (e) { console.warn('[admin-export] roboscore_v3 unavailable:', e && e.message); }
+      const runsOf = it => (it.assessmentTimingKeys || []).filter(Boolean).length || (it.roboGrade ? 1 : 0);
+      const v3Of = it => {
+        if (!RS) return null;
+        try {
+          const r = it.type === 'card' ? RS.forCard(it) : RS.forComic(it);
+          const g = r && Number(r.grade); return Number.isFinite(g) ? g : null;
+        } catch { return null; }
+      };
+      const titleRuns = {}, issueRuns = {}, users = new Set();
       let pgSum = 0, pgN = 0, rgSum = 0, rgN = 0, optIn = 0, optOut = 0;
       for (const it of filtered) {
         users.add(it._uid);
+        const n = runsOf(it);
         const t = (it.title || '').trim();
-        if (t) (titleUsers[t] || (titleUsers[t] = new Set())).add(it._uid);
-        const k = normKey(it); (issueUsers[k] || (issueUsers[k] = new Set())).add(it._uid);
+        if (n && t) titleRuns[t] = (titleRuns[t] || 0) + n;
+        if (n && t) { const k = normKey(it); issueRuns[k] = (issueRuns[k] || 0) + n; }
         const pg = pgOf(it); if (pg != null) { pgSum += pg; pgN++; }
-        const rg = rgOf(it); if (rg != null) { rgSum += rg; rgN++; }
+        const rg = v3Of(it); if (rg != null) { rgSum += rg; rgN++; }
         if (it._trainingOptIn === false) optOut++; else optIn++;
       }
-      // Series owned by >= 20 distinct users (was: total copies incl. dupes).
-      const topTitles = Object.entries(titleUsers)
-        .map(([title, set]) => [title, set.size])
-        .filter(([, c]) => c >= 20).sort((a, b) => b[1] - a[1]).map(([title, count]) => ({ title, count }));
-      // Issues owned by >= 10 distinct users (was: total submissions incl. dupes).
-      const multiSubmissions = Object.entries(issueUsers)
-        .map(([key, set]) => [key, set.size])
-        .filter(([, c]) => c >= 10).sort((a, b) => b[1] - a[1]).map(([key, count]) => ({ key, count }));
+      const top20 = o => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 20);
+      const topTitles = top20(titleRuns).map(([title, count]) => ({ title, count }));
+      const multiSubmissions = top20(issueRuns).map(([key, count]) => ({ key, count }));
       return res.status(200).json({
         mode: 'aggregate',
         total: filtered.length,
         distinctUsers: users.size,
         avgPG: pgN ? +(pgSum / pgN).toFixed(2) : null,
-        avgRG: rgN ? +(rgSum / rgN).toFixed(1) : null,
+        avgRG: rgN ? +(rgSum / rgN).toFixed(2) : null,
         pgCount: pgN, rgCount: rgN,
         optInBreakdown: { optIn, optOut },
         topTitles,
