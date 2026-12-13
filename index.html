@@ -2591,18 +2591,18 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.07";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.08";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
       // on a label is a claim about what graded the book, not about which CSS
       // fix was live that day. See lib/version.js and HOW_WE_WORK section 10a.
-      window.RG_EPOCH = window.RG_EPOCH || "6.86";
+      window.RG_EPOCH = window.RG_EPOCH || "7.08";
       (function(){
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.07");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.08");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -6702,6 +6702,34 @@ async function buyCredits(pkg) {
 // S20 gift-credit pop-up. Shown once when an admin grants free credits; the
 // acknowledge button clears the marker so it never repeats. Robot art lives at
 // assets/Robograder_Gift.webp (make-ios D5 rewrites the path for iOS).
+// v7.08: BASIC DAILY LIMIT pop-up. The free Basic assessment is capped at 20 per
+// rolling 24 hours (api/assess_basic.js answers 429 basic_daily_limit). Same look
+// as the app's alert/confirm dialog (#app-confirm-box): dark card, Barlow
+// Condensed. Two equal buttons: OKAY (blue) closes it, BUY (green) opens the
+// Buy Credits screen. Preview from the console: showBasicLimitModal()
+function showBasicLimitModal() {
+  if (document.getElementById("basic-limit-modal")) return;
+  const overlay = document.createElement("div");
+  overlay.id = "basic-limit-modal";
+  overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.62);z-index:2147483100;display:flex;align-items:center;justify-content:center;padding:24px";
+  const btn = "flex:1;font-family:'Barlow Condensed',sans-serif;font-size:15px;font-weight:700;letter-spacing:0.5px;padding:10px 18px;border-radius:9px;cursor:pointer;color:#fff;border:1px solid transparent";
+  overlay.innerHTML = `
+    <div role="dialog" aria-modal="true" aria-labelledby="basic-limit-msg" style="background:#141210;border:1px solid #2a2420;border-radius:14px;width:min(380px,100%);padding:22px 22px 18px;box-shadow:0 12px 40px rgba(0,0,0,0.5);animation:appConfirmIn 0.16s ease">
+      <div id="basic-limit-msg" style="color:#d8ccc0;font-size:15px;line-height:1.5;font-family:'Barlow Condensed',sans-serif;font-weight:500;margin-bottom:20px">You've reached your daily limit of free assessments. Come back tomorrow for more, or buy credits to continue grading.</div>
+      <div style="display:flex;gap:10px">
+        <button type="button" id="basic-limit-ok" style="${btn};background:#2a5f9e;border-color:#1f4a7c">OKAY</button>
+        <button type="button" id="basic-limit-buy" style="${btn};background:#2a7a3a;border-color:#1f5f2c">BUY</button>
+      </div>
+    </div>`;
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape" || e.key === "Enter") close(); };
+  overlay.addEventListener("click", e => { if (e.target === overlay) close(); });
+  document.body.appendChild(overlay);
+  document.getElementById("basic-limit-ok").onclick = close;
+  document.getElementById("basic-limit-buy").onclick = () => { close(); try { showBuyCredits(); } catch (e) { console.warn("[basic] buy screen failed", e); } };
+  document.addEventListener("keydown", onKey);
+}
+
 function _showGiftModal(amount) {
   if (document.getElementById("gift-credit-modal")) return;
   const overlay = document.createElement("div");
@@ -16295,7 +16323,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.07"),
+      appVersion: (window.RG_GRADING_VERSION || "7.08"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
