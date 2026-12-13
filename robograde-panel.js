@@ -89,8 +89,11 @@
     // purple-black variant for restored books so the restoration theming survives.
     const SCOREBOX_BG = _isRestored ? '#100a1a' : '#0f1a05';
     const _perfect10 = !!((_v3 && _v3.grade === 10) || (_v2 && String(_v2.grade) === '10'));
-    const _sbBg = _perfect10 ? GOLD_BG : SCOREBOX_BG;
+    // v7.08: GOLD_BG is declared BEFORE it is used. It used to sit one line below
+    // _sbBg, so any perfect-10 book threw a ReferenceError and its whole detail
+    // view failed to draw (no info, no photos). Other grades never read it.
     const GOLD_BG = 'linear-gradient(150deg,#fdeea0 0%,#f0c53a 34%,#d99e12 66%,#b57e0c 100%)';
+    const _sbBg = _perfect10 ? GOLD_BG : SCOREBOX_BG;
     const _sbNum = _perfect10 ? '#1a1206' : CHARTREUSE;
     const _sbBorder = _perfect10 ? '#8a6209' : OLIVE_MID;
     const _sbStar = _perfect10 ? '#5a3f06' : CHARTREUSE;
@@ -588,8 +591,11 @@
     const _starSvg = c => `<svg viewBox="0 0 24 24" width="13" height="13" style="display:inline-block;vertical-align:middle"><path d="M12.00,2.00 15.64,6.98 21.51,8.91 17.90,13.92 17.88,20.09 12.00,18.20 6.12,20.09 6.10,13.92 2.49,8.91 8.36,6.98Z" fill="${c}"/></svg>`;
     let _starsHTML = "";
     const _perfect10 = String(gradeLabel == null ? "" : gradeLabel).trim() === "10";
-    const _sbBg = _perfect10 ? GOLD_BG : '#0f1a05';
+    // v7.08: GOLD_BG is declared BEFORE it is used. It used to sit one line below
+    // _sbBg, so any perfect-10 book threw a ReferenceError and its whole detail
+    // view failed to draw (no info, no photos). Other grades never read it.
     const GOLD_BG = 'linear-gradient(150deg,#fdeea0 0%,#f0c53a 34%,#d99e12 66%,#b57e0c 100%)';
+    const _sbBg = _perfect10 ? GOLD_BG : '#0f1a05';
     const _sbNum = _perfect10 ? '#1a1206' : CHARTREUSE;
     const _sbBorder = _perfect10 ? '#8a6209' : OLIVE_MID;
     const _sbStar = _perfect10 ? '#5a3f06' : CHARTREUSE;
