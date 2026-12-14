@@ -166,7 +166,7 @@
     return base;
   }
 
-  var DEPTH_CAP = { main: 9.0, deep: 9.5, full: 10.0 };
+  var DEPTH_CAP = { basic: 9.0, main: 9.0, deep: 9.5, full: 10.0 };
 
   // S22: a true 10 is reserved for a genuinely flawless book. A comic needs NO
   // listed defects, White pages (full 1/1 interior), and v1 faces >= these
@@ -249,7 +249,8 @@
       front: clamp((input.front50 || 0) / 10, 0, 5),
       back: clamp((input.back20 || 0) / 10, 0, 2),
       spine: clamp((input.spine20 || 0) / 10, 0, 2),
-      interior: interiorTier(input.pageQuality, !!input.interiorDefect)
+      // Basic has no interior photo: interior scores 0, so Basic tops out at 9.0.
+      interior: depth === "basic" ? 0 : interiorTier(input.pageQuality, !!input.interiorDefect)
     };
     // S22: round EACH subscore to the nearest 0.5, THEN sum for the grade (was
     // sum-then-round-once + decompose, which shaved legit subscores down — e.g. a
@@ -292,9 +293,12 @@
       ? shaveToCap(rounded, cap, input.defectFaces)
       : { front: rounded.front, back: rounded.back, spine: rounded.spine, interior: rounded.interior };
     var ceilingHit = uncapped > cap + 1e-9;
+    // Basic: a 9.0 is as high as two photos can go, so it shows the (+).
+    if (depth === "basic" && grade >= 9.0) ceilingHit = true;
 
     var upsell = null;
-    if (depth === "main" && ceilingHit) upsell = "deep";
+    if (depth === "basic" && ceilingHit) upsell = "main";
+    else if (depth === "main" && ceilingHit) upsell = "deep";
     else if (depth === "deep" && ceilingHit && !slabbed) upsell = "full";
 
     return {
@@ -488,6 +492,7 @@
   var INT_FLAW = /(tear|split|tape|stain|spill|water|damp|mold|mildew|chip|piece|missing|detach|loose page|writing|ink stain|stamp|marker|crayon|glue|residue|hole|punch|clip|rust stain|brittle|crack)/i;
 
   function depthOf(comic) {
+    if (comic && comic.roboGrade && comic.roboGrade.tier === "basic") return "basic";
     if (comic && comic.fullAssessmentRan === true) return "full";
     if (comic && (comic.highGradeTier === true || comic.highGradeAssessed === true ||
                   comic._highGradeTier === true || comic.deepAssessmentRan === true)) return "deep";
@@ -2591,7 +2596,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.10";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.11";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2602,7 +2607,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.10");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.11");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -6275,6 +6280,50 @@ async function dismissSampleIfNeeded() {
 // runs the native UI but returns the credential so we exchange it into the JS SDK
 // auth instance the rest of the app uses. If the plugin isn't reachable at runtime,
 // we log it and fall back to the old bridge flow (so a bad build is never stuck).
+// Android 17 / One UI 9 (Galaxy S23, Dec 2026): Credential Manager can deadlock -
+// the Google account sheet never appears and signInWithGoogle never resolves OR
+// rejects, so the old catch-and-retry below never ran and the splash sat on
+// "Opening sign-in..." forever. Watchdog: if the app is never backgrounded by the
+// sheet within CM_SHEET_WAIT_MS, treat Credential Manager as hung and reject, which
+// drops into the legacy account-picker retry. Once the sheet HAS shown, there is no
+// time limit (the user may take as long as they like to pick an account).
+const CM_SHEET_WAIT_MS = 7000;
+function _cmGoogleWithWatchdog(FA) {
+  var isAndroid = !!(window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform() === 'android');
+  if (!isAndroid) return FA.signInWithGoogle({ skipNativeAuth: true });
+  return new Promise(function (resolve, reject) {
+    var settled = false, sheetSeen = false, handles = [];
+    function cleanup() {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
+      handles.forEach(function (h) { try { h && h.remove && h.remove(); } catch (e) {} });
+    }
+    function onVis() { if (document.visibilityState === 'hidden') sheetSeen = true; }
+    document.addEventListener('visibilitychange', onVis);
+    try {
+      var App = window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (App && App.addListener) {
+        var p1 = App.addListener('pause', function () { sheetSeen = true; });
+        var p2 = App.addListener('appStateChange', function (st) { if (st && st.isActive === false) sheetSeen = true; });
+        [p1, p2].forEach(function (p) { if (p && p.then) p.then(function (h) { handles.push(h); }); else handles.push(p); });
+      }
+    } catch (e) {}
+    var timer = setTimeout(function () {
+      if (settled || sheetSeen) return;
+      settled = true; cleanup();
+      console.warn('[native-signin] Credential Manager sheet never appeared in ' + CM_SHEET_WAIT_MS + 'ms - treating as hung');
+      reject(new Error('credential_manager_hung'));
+    }, CM_SHEET_WAIT_MS);
+    FA.signInWithGoogle({ skipNativeAuth: true }).then(function (r) {
+      if (settled) return;   // watchdog already moved on to the legacy picker
+      settled = true; cleanup(); resolve(r);
+    }, function (e) {
+      if (settled) return;
+      settled = true; cleanup(); reject(e);
+    });
+  });
+}
+
 async function iosNativeSignIn(provider) {
   var FA = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.FirebaseAuthentication;
   var status = document.getElementById('auth-ios-status');
@@ -6299,7 +6348,7 @@ async function iosNativeSignIn(provider) {
       // and returns an ID token. (No-op difference on iOS, which ignores the flag.)
       var rg;
       try {
-        rg = await FA.signInWithGoogle({ skipNativeAuth: true });
+        rg = await _cmGoogleWithWatchdog(FA);
       } catch (ceErr) {
         var ceMsg = (ceErr && (ceErr.message || ceErr.errorMessage)) ? (ceErr.message || ceErr.errorMessage) : String(ceErr);
         console.warn('[native-signin] Credential Manager failed (' + ceMsg + ') — retrying legacy Google Sign-In');
@@ -11781,7 +11830,9 @@ const TIER_OVERLAY_BG = {
   // Matt's artwork, 2026-10-19. NOTE: these resolve against raw.githubusercontent.com,
   // so assets/modal/Progress_Overlay_Cleaned.webp has to be in a PUSHED commit
   // before this overlay will load — being on disk is not enough.
-  cleaned: "https://raw.githubusercontent.com/OgreBuzzard/ai-comic-grader-app/main/assets/modal/Progress_Overlay_Cleaned.webp"
+  cleaned: "https://raw.githubusercontent.com/OgreBuzzard/ai-comic-grader-app/main/assets/modal/Progress_Overlay_Cleaned.webp",
+  // Basic (2026-12-14): same raw-GitHub rule - push the webp before testing.
+  basic: "https://raw.githubusercontent.com/OgreBuzzard/ai-comic-grader-app/main/assets/modal/Progress_Overlay_Basic.webp"
 };
 (function preloadTierOverlays() {
   Object.values(TIER_OVERLAY_BG).forEach(url => { const img = new Image; img.src = url; });
@@ -11805,7 +11856,7 @@ function mountTierTracker(kind, stepDefs, opts) {
   if (window._tierStepTimers) window._tierStepTimers.forEach(t => clearTimeout(t));
   window._tierStepTimers = _timers;
   const startDelay = 1200;
-  _timers.push(setTimeout(() => {
+  if (!opts.noGrid) _timers.push(setTimeout(() => {
     if (window.RobograderScan && window.RobograderScan.startGridCycle) {
       window.RobograderScan.startGridCycle();
     }
@@ -13246,7 +13297,7 @@ function mountResults(cgc, psa) {
     if (_v3res != null) {
       roboEl.style.fontSize = '38px';
       animateV3LadderFromTo(roboEl, (_prev && _prev.rgV3 != null ? Number(_prev.rgV3) : 0), _v3res.grade, 2000).then(() => { popResultBadge(roboEl); if (_refunded) _showAssessRefundCoin(); if (_v3res.grade === 10) applyPerfect10Gold(roboEl, '10');
-        setTimeout(() => {
+        if (!(cgc && cgc._basic)) setTimeout(() => {   // Basic: no follow-up pop-ups
           var _sigNew = (typeof getSignatures === 'function') && getSignatures(formData).length > 0 && !((formData.signatureImages || []).some(Boolean));
           // S22: the DEEP upsell ("Push it higher?") may only appear after a 1-star MAIN.
     // The FULL upsell ("Confirm a 10?") appears after a 2-star Deep. _deepPassResults
@@ -13296,6 +13347,16 @@ function mountResults(cgc, psa) {
   setTimeout(() => {
     const btn = document.getElementById("assess-complete-btn");
     if (!btn) return;
+    if (cgc && cgc._basic) {   // Basic never unlocks anything: always plain COMPLETE
+      btn.innerHTML = "COMPLETE";
+      btn.style.background = "#3a9ee0";
+      btn.style.color = "#fff";
+      btn.style.textAlign = "center";
+      btn.disabled = false;
+      btn.style.cursor = "pointer";
+      btn.onclick = completeAssessment;
+      return;
+    }
     // ── v6.60: THIS CALLBACK MAY NEVER THROW WITHOUT ENABLING THE BUTTON ──
     // Everything that decides what the button SAYS is now inside a try. If any
     // of it throws, the catch still enables a plain COMPLETE.
@@ -16321,7 +16382,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.10"),
+      appVersion: (window.RG_GRADING_VERSION || "7.11"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -17350,6 +17411,113 @@ async function completeCardAssessment() {
   else showList();
 }
 
+// ── BASIC (free, front + back only) ─────────────────────────────────────────
+// Matt, 2026-12-14. The first grade most new users will ever see, so it gets the
+// full show at a shorter length: chest slides up, front and back scan at 1.0s each
+// (no coin - it's free), THEN the Basic overlay slides in (1.0s), the grid and
+// needle start, and the five boxes light one at a time 0.5s apart. GRADING waits
+// for the answer (Basic takes 3-5s) and turns red if it fails. Then the same
+// RG count-up + reveal as Main, RG only (no PG, no page quality).
+// Behind ?basictest=1 until the funnel ships.
+try { if (/[?&]basictest=1\b/.test(location.search)) localStorage.setItem("rg_basic_tester", "1"); } catch (e) {}
+function _basicTester() { try { return localStorage.getItem("rg_basic_tester") === "1"; } catch (e) { return false; } }
+const BASIC_STEP_MS = 500;
+const BASIC_OVERLAY_MS = 1000;   // = BASIC_OVERLAY_SLIDE_TIME in scan-animation.js
+const BASIC_STEPS = [ { id: "bscan" }, { id: "bpop" }, { id: "bdef" }, { id: "grading" }, { id: "confirming" } ];
+
+async function runBasic() {
+  if (assessing) return;
+  const front = (formData.images || [])[0], back = (formData.images || [])[1];
+  if (!front || !back) { alert("Basic needs a front and a back cover photo."); return; }
+  assessing = true;
+  window._rgScanIsCard = false;
+  const btn = document.getElementById("basic-btn");
+  if (btn) { btn.disabled = true; btn.style.opacity = "0.75"; }
+  _capturePrevAssessResult();
+  const scan = window.RobograderScan
+    ? window.RobograderScan.runScanAnimation([ front, back ], "basic")
+    : { promise: Promise.resolve(), cancel: () => {} };
+  const toDataUrl = async img => {
+    if (!String(img).startsWith("http")) return img;
+    const blob = await (await fetch(img)).blob();
+    return new Promise(res => { const r = new FileReader; r.onload = ev => res(ev.target.result); r.readAsDataURL(blob); });
+  };
+  const timers = [];
+  try {
+    // The request goes out at the tap; the show runs alongside it.
+    const respPromise = (async () => {
+      const compressed = await compressImagesSequentially(await Promise.all([ front, back ].map(toDataUrl)));
+      const r = await fetch("/api/assess_basic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json",
+          ...(window._currentUser ? { Authorization: "Bearer " + await window._currentUser.getIdToken() } : {}) },
+        body: JSON.stringify({ images: compressed })
+      });
+      let body = null; try { body = await r.json(); } catch (e) {}
+      return { status: r.status, body: body || {} };
+    })();
+    respPromise.catch(() => {});
+    await scan.promise;
+
+    // Overlay in (1.0s), then the grid, needle and boxes.
+    mountTierTracker("basic", BASIC_STEPS, { noAutoLight: true, noGrid: true });
+    const wait = ms => new Promise(r => timers.push(setTimeout(r, ms)));
+    await wait(BASIC_OVERLAY_MS);
+    if (window.RobograderScan) {
+      if (window.RobograderScan.startGridCycle) window.RobograderScan.startGridCycle();
+      if (window.RobograderScan.startNeedlePulse) window.RobograderScan.startNeedlePulse();
+    }
+    setStep("bscan", "done");
+    await wait(BASIC_STEP_MS); setStep("bpop", "done");
+    await wait(BASIC_STEP_MS); setStep("bdef", "done");
+    const [ res ] = await Promise.all([ respPromise.catch(e => ({ status: 0, body: { error: String(e && e.message || e) } })), wait(BASIC_STEP_MS) ]);
+    const u = res.body;
+
+    if (res.status === 429 && u.error === "basic_daily_limit") {
+      setStep("grading", "failed"); setStep("confirming", "failed");
+      dismissAssessModal("");
+      showBasicLimitModal();
+      return;
+    }
+    if (res.status === 403 || (res.status === 429 && u.error === "temp_lockout")) {
+      setStep("grading", "failed"); setStep("confirming", "failed");
+      dismissAssessModal(u.message || "Your account is temporarily locked.");
+      return;
+    }
+    if (res.status !== 200 || u.error) {
+      setStep("grading", "failed");
+      await wait(BASIC_STEP_MS); setStep("confirming", "failed");
+      dismissAssessModal(u.message || u.error || "The assessment did not complete. Please try again.");
+      return;
+    }
+    if (u.gateResult && u.gateResult !== "COMIC") {
+      // Server already recorded the strike (lib/strikes.js).
+      showGateTerminatedPreview(u.gateResult, u.gateReason || "", u.lockout, { cropFailure: u.cropFailure || null, missingCover: u.missingCover || null });
+      return;
+    }
+    setStep("grading", "done");
+    await wait(BASIC_STEP_MS); setStep("confirming", "done");
+
+    _recordTimingKey(u);
+    if (u.adultContent === true) { formData.adultContent = true; formData.publicListing = false; }
+    if (!formData.format && (u.format === "magazine" || u.format === "comic")) formData.format = u.format;
+    // Basic books are never public (Matt, 2026-12-13).
+    formData.publicListing = false;
+    const cgc = { title: u.title, issue: u.issue, issueDate: u.issueDate, publisher: u.publisher, printing: u.printing,
+                  format: u.format, adultContent: u.adultContent, grade: "", pageQuality: "", _roboGrade: u.roboGrade, _basic: true };
+    _pendingAssessResult = { cgc: cgc, psa: {} };
+    window._pendingRoboGrade = u.roboGrade;
+    if (typeof u.basicUsesLeft === "number") window._basicUsesLeft = u.basicUsesLeft;
+    mountResults(cgc, {});
+  } catch (e) {
+    setStep("grading", "failed"); setStep("confirming", "failed");
+    dismissAssessModal(e && e.message || String(e));
+  } finally {
+    assessing = false;
+    if (btn) { btn.disabled = false; btn.style.opacity = ""; }
+  }
+}
+
 async function assessGrade(opts) {
   const _conc = !!(opts && opts.concierge);
   const imgs = (formData.images || []).filter(Boolean);
@@ -17936,7 +18104,7 @@ function renderForm() {
       return img ? `<div class="drag-slot" draggable="true"\n                  ondragstart="dragStart(event,${i})" ondragover="dragOver(event)" ondragleave="dragLeave(event)" ondrop="dropSlot(event,${i})"\n                  onclick="tapSlot(${i},'main')">\n                  <img src="${img}"${_isCardForm ? ` style="width:100%;aspect-ratio:${i < 2 ? '5/7' : '1/1'};object-fit:cover;display:block;border-radius:4px"` : ''}>\n                  <button class="slot-edit" onclick="event.stopPropagation();openCropper('main',${i})" aria-label="Crop photo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M7 1 V17 H23"/><path d="M1 7 H17 V23"/></svg></button>\n                  <button class="slot-x" onclick="event.stopPropagation();removeImg(${i})">×</button>\n                 </div>` : `<div class="drag-slot" style="padding:0;background:none;"\n                  ondragover="dragOver(event)" ondragleave="dragLeave(event)" ondrop="dropSlot(event,${i})"\n                  onclick="tapSlot(${i},'main')">\n                  ${_isCardForm ? `<div style="width:100%;aspect-ratio:${i < 2 ? '5/7' : '1/1'};background:#161616;border-radius:4px"></div>` : `<img src="${SLOT_GHOSTS[i]}" style="width:100%;height:auto;display:block;border-radius:4px;opacity:0.7;">`}\n                  <div style="position:absolute;inset:0;pointer-events:none;">\n                    <span style="position:absolute;top:8px;left:10px;font-size:11px;font-weight:700;color:#000;letter-spacing:1px;text-transform:uppercase;background:rgba(255,255,255,0.75);padding:2px 6px;border-radius:3px;">${slotLabels[i]}</span>\n                  </div>\n                 </div>`;
     };
     return formData.labelDetected ? `\n            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">\n              ${renderSlot(0)}\n              ${renderSlot(1)}\n            </div>\n          ` : `\n            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">\n              ${renderSlot(0)}\n              ${renderSlot(1)}\n            </div>\n            ${_isCardForm ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${renderSlot(2)}${renderSlot(3)}</div>` : `${renderSlot(2)}\n            ${renderSlot(3)}`}\n          `;
-  })()}\n      </div>\n      ${_preAssessPGPanel() || ""}\n      ${(formData._conciergeRun && !_assessed) ? "" : `<div style="display:flex;justify-content:center;margin-top:12px"><button id="assess-btn" class="rg-btn rg-btn-assess rg-btn-bronze${_assessed ? ' reassess' : ''}${assessing ? ' assessing' : ''}" onclick="assessGrade()" ${!formData.images || !formData.images[0] || assessing ? "disabled" : ""}>${assessing ? "Assessing…" : _assessed ? (_isCardForm ? "RE-ASSESS GRADE" : "RE-RUN MAIN ASSESSMENT") : "ASSESS GRADE"}</button></div>`}\n      ${_cardDeepSectionHtml(formData)}${(!_isCardForm && showDeepTier(formData)) ? `\n      <div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n        <div id="deep-corner-section" style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">DEEP ASSESSMENT CORNER MACROS</div>\n        <div style="font-size:11px;color:#4a5a44;margin-bottom:10px;line-height:1.5">Tighten the grade with more detail where small defects are most common.</div>\n        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">\n          ${[ 0, 1, 2, 3 ].map(i => {
+  })()}\n      </div>\n      ${_preAssessPGPanel() || ""}\n      ${(formData._conciergeRun && !_assessed) ? "" : `${(_basicTester() && !_isCardForm) ? `<div style="display:flex;justify-content:center;margin-top:12px"><button id="basic-btn" class="rg-btn rg-btn-assess rg-btn-bronze" onclick="runBasic()" ${!formData.images || !formData.images[0] || !formData.images[1] || assessing ? "disabled" : ""}>RUN BASIC</button></div>` : ""}<div style="display:flex;justify-content:center;margin-top:12px"><button id="assess-btn" class="rg-btn rg-btn-assess rg-btn-bronze${_assessed ? ' reassess' : ''}${assessing ? ' assessing' : ''}" onclick="assessGrade()" ${!formData.images || !formData.images[0] || assessing ? "disabled" : ""}>${assessing ? "Assessing…" : _assessed ? (_isCardForm ? "RE-ASSESS GRADE" : "RE-RUN MAIN ASSESSMENT") : "ASSESS GRADE"}</button></div>`}\n      ${_cardDeepSectionHtml(formData)}${(!_isCardForm && showDeepTier(formData)) ? `\n      <div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n        <div id="deep-corner-section" style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">DEEP ASSESSMENT CORNER MACROS</div>\n        <div style="font-size:11px;color:#4a5a44;margin-bottom:10px;line-height:1.5">Tighten the grade with more detail where small defects are most common.</div>\n        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">\n          ${[ 0, 1, 2, 3 ].map(i => {
     const cornerLabels = [ "Top Left", "Top Right", "Bottom Left", "Bottom Right" ];
     const cornerGhosts = [ "assets/ghosts/TopLeft_Macro.jpg", "assets/ghosts/TopRight_Macro.jpg", "assets/ghosts/BottomLeft_Macro.jpg", "assets/ghosts/BottomRight_Macro.jpg" ];
     const img = (formData.cornerImages || [])[i];

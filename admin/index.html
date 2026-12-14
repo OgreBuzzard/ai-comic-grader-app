@@ -1685,7 +1685,7 @@ function ebayLine(a, compact) {
 
 function renderStats() {
   if (!state.stats) return;
-  const { accounts, items, platforms, revenue, credits, spend, spendBreakdown, perCredit, assessCost, costPerCredit, costByKind, devCost } = state.stats;
+  const { accounts, items, scanUsers, platforms, revenue, credits, spend, spendBreakdown, perCredit, assessCost, costPerCredit, costByKind, devCost } = state.stats;
   const r = revenue || {}, sp = spend || {};
   const dollars = c => '$' + ((c || 0) / 100).toFixed(2);
   const netDay = (r.webNetDayCents || 0) + (r.iosNetDayCents || 0) + (r.androidNetDayCents || 0);
@@ -1723,7 +1723,7 @@ function renderStats() {
   document.getElementById('stats-section').innerHTML = `
     <div class="stats-grid">
       <div class="stat-card"><h3>Accounts</h3><div class="total">${accounts.total}</div><div class="breakouts"><span><strong>${accounts.day}</strong> 24h</span><span><strong>${accounts.week}</strong> 7d</span><span><strong>${accounts.month}</strong> 30d</span></div></div>
-      <div class="stat-card"><h3>Items</h3><div class="total">${items.total}</div><div class="breakouts"><span><strong>${items.day}</strong> 24h</span><span><strong>${items.week}</strong> 7d</span><span><strong>${items.month}</strong> 30d</span></div></div>
+      <div class="stat-card"><h3>Users/Items</h3><div class="total">${items.total}</div><div class="breakouts">${['day','week','month'].map((k, i) => `<span><strong>${(scanUsers || {})[k] ?? '—'}/${items[k]}</strong> ${['24h','7d','30d'][i]}</span>`).join('')}</div></div>
       <div class="stat-card"><h3>Platform</h3>${(function(){var P=platforms||{};var row=function(lbl,col,o){o=o||{};return '<div style="display:flex;align-items:center;font-size:12px;margin:2px 0"><span style="color:'+col+';font-weight:700;width:36px">'+lbl+'</span><span style="flex:1;text-align:right"><strong>'+(o.day||0)+'</strong> 24h</span><span style="flex:1;text-align:right"><strong>'+(o.week||0)+'</strong> 7d</span><span style="flex:1;text-align:right"><strong>'+(o.month||0)+'</strong> 30d</span></div>';};return row('iOS','#0a84ff',P.ios)+row('AND','#3ddc84',P.android)+row('Web','#a0a0a0',P.web);})()}</div>
       <!-- Admin 2026-12-13: Credits Outstanding card removed (Matt): mostly unused signup credits, not worth the space. -->
     </div>
@@ -1868,6 +1868,27 @@ function _toggleChart(key) {
   }
 }
 
+// Y-axis for the dashboard bar charts (Matt, 2026-12-14: no scale made them
+// unreadable). The SVG stretches (preserveAspectRatio none), so the labels are
+// HTML beside it and the scale tops out at a round number with gridlines.
+function _niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+function _axisWrap(svg, top, fmt, color) {
+  const lab = v => `<div style="position:absolute;right:4px;transform:translateY(-50%);top:${v.pct}%;font-size:9px;color:${color};white-space:nowrap;">${fmt(v.val)}</div>`;
+  const ticks = [{ pct: 0, val: top }, { pct: 50, val: top / 2 }, { pct: 100, val: 0 }];
+  return `<div style="display:flex;align-items:stretch;gap:2px;">
+      <div style="position:relative;width:34px;height:110px;flex-shrink:0;">${ticks.map(lab).join('')}</div>
+      <div style="flex:1;min-width:0;">${svg}</div>
+    </div>`;
+}
+function _grid(W, H, stroke) {
+  return [0, H / 2].map(y => `<line x1="0" y1="${(y + 0.15).toFixed(2)}" x2="${W}" y2="${(y + 0.15).toFixed(2)}" stroke="${stroke}" stroke-width="0.3" stroke-dasharray="1 1"/>`).join('');
+}
+
 // Single-series daily bar chart — used for signups and for assessments.
 function renderCountChart(key) {
   const el = document.getElementById(key + '-chart');
@@ -1878,17 +1899,18 @@ function renderCountChart(key) {
   const pts = series.map(s => ({ label: s.date, v: Number(s[field] || 0) }));
   const total = pts.reduce((a, b) => a + b.v, 0);
   const maxV = Math.max(1, ...pts.map(p => p.v));
+  const top = _niceMax(maxV);
   const W = 100, H = 60, n = pts.length || 1, gw = W / n, bw = Math.max(0.6, gw * 0.72);
-  const y = v => H - (v / maxV) * (H - 6);
+  const y = v => H - (v / top) * H;
   let bars = '';
   pts.forEach((p, i) => {
     const x = i * gw + (gw - bw) / 2;
     bars += `<rect x="${x.toFixed(2)}" y="${y(p.v).toFixed(2)}" width="${bw.toFixed(2)}" height="${(H - y(p.v)).toFixed(2)}" fill="${color}"><title>${p.label}: ${p.v}</title></rect>`;
   });
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:110px;display:block;">
-      <line x1="0" y1="${H - 0.3}" x2="${W}" y2="${H - 0.3}" stroke="#ccc" stroke-width="0.3"/>${bars}
-    </svg>
-    <div style="text-align:right;font-size:9px;color:#8a8d96;margin-top:2px;">peak ${maxV} · ${total} over ${pts.length} days</div>`;
+  el.innerHTML = _axisWrap(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:110px;display:block;">
+      ${_grid(W, H, '#ddd')}<line x1="0" y1="${H - 0.3}" x2="${W}" y2="${H - 0.3}" stroke="#ccc" stroke-width="0.3"/>${bars}
+    </svg>`, top, v => (v % 1 ? v.toFixed(1) : String(v)), '#777')
+    + `<div style="text-align:right;font-size:9px;color:#8a8d96;margin-top:2px;">peak ${maxV} · ${total} over ${pts.length} days</div>`;
 }
 
 function _toggleIncome() {
@@ -1926,18 +1948,19 @@ function renderSpendChart(gran) {
     b.style.color = on ? '#dfffe9' : '#9ab';
   });
   const maxV = Math.max(1, ...pts.map(p => Math.max(p.rev, p.spend)));
+  const top = _niceMax(maxV / 100) * 100;
   const W = 100, H = 60, n = pts.length || 1, gw = W / n, bw = Math.max(0.5, gw * 0.34);
-  const y = v => H - (v / maxV) * (H - 6);
+  const y = v => H - (v / top) * H;
   let bars = '';
   pts.forEach((p, i) => {
     const x = i * gw + gw * 0.14;
     bars += `<rect x="${x.toFixed(2)}" y="${y(p.rev).toFixed(2)}" width="${bw.toFixed(2)}" height="${(H - y(p.rev)).toFixed(2)}" fill="#4caf82"/>`;
     bars += `<rect x="${(x + bw + gw * 0.06).toFixed(2)}" y="${y(p.spend).toFixed(2)}" width="${bw.toFixed(2)}" height="${(H - y(p.spend)).toFixed(2)}" fill="#e85d5d"/>`;
   });
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:110px;display:block;">
-      <line x1="0" y1="${H - 0.3}" x2="${W}" y2="${H - 0.3}" stroke="#2a2d38" stroke-width="0.3"/>${bars}
-    </svg>
-    <div style="text-align:right;font-size:9px;color:#8a8d96;margin-top:2px;">peak $${(maxV / 100).toFixed(0)} · ${pts.length} ${gran === 'day' ? 'days' : gran === 'week' ? 'weeks' : 'months'}</div>`;
+  el.innerHTML = _axisWrap(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:110px;display:block;">
+      ${_grid(W, H, '#ddd')}<line x1="0" y1="${H - 0.3}" x2="${W}" y2="${H - 0.3}" stroke="#2a2d38" stroke-width="0.3"/>${bars}
+    </svg>`, top, v => '$' + (v / 100).toFixed(v % 100 ? 2 : 0), '#777')
+    + `<div style="text-align:right;font-size:9px;color:#8a8d96;margin-top:2px;">peak $${(maxV / 100).toFixed(0)} · ${pts.length} ${gran === 'day' ? 'days' : gran === 'week' ? 'weeks' : 'months'}</div>`;
 }
 
 async function loadUsers(reset = false) {

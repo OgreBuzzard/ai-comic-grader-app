@@ -44,6 +44,10 @@ export default async function handler(req, res) {
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
     const cutoffs = { day: now - DAY, week: now - 7 * DAY, month: now - 30 * DAY };
+    // Chart bars are UTC calendar days (Matt, 2026-12-14). The boxes are rolling
+    // 24h/7d/30d windows, so today's bar is smaller than the 24h box: UTC
+    // midnight is 4pm Seattle, and the bar only counts since then.
+    const _dayKey = ms => new Date(ms).toISOString().slice(0, 10);
     const APPLE_CUTOFF_MS = Date.UTC(2026, 7, 14); // Aug 14 2026: Apple 30%->15% (small-business)
     const perCredit = { day: { net: 0, credits: 0 }, week: { net: 0, credits: 0 }, month: { net: 0, credits: 0 } };
     const assessCost = { day: { cents: 0, n: 0 }, week: { cents: 0, n: 0 }, month: { cents: 0, n: 0 } };
@@ -128,7 +132,7 @@ export default async function handler(req, res) {
       const ms = Date.parse(d.createdAt || '');
       if (Number.isNaN(ms)) continue;
       if (ms >= cutoffs.month) {
-        const k = new Date(ms).toISOString().slice(0, 10);
+        const k = _dayKey(ms);
         signupsByDay[k] = (signupsByDay[k] || 0) + 1;
       }
       if (ms >= cutoffs.day) accounts.day++;
@@ -138,6 +142,7 @@ export default async function handler(req, res) {
 
     const itemsSnap = await db.collectionGroup('items').select('roboGradeDate', 'dateAcquired', 'deepRefundAt', 'clientPlatform').get();
     const items = { total: itemsSnap.size, day: 0, week: 0, month: 0 };
+    const _scanUsers = { day: new Set(), week: new Set(), month: new Set() };
     // S21: assessment platform mix (iOS / Android / PWA-web) from the client stamp.
     // Only items saved since the stamp shipped carry clientPlatform; older ones are
     // simply not counted here (so this is a forward-looking ratio).
@@ -147,7 +152,7 @@ export default async function handler(req, res) {
       const ms = Date.parse(d.roboGradeDate || d.dateAcquired || '');
       if (Number.isNaN(ms)) continue;
       if (ms >= cutoffs.month) {
-        const k = new Date(ms).toISOString().slice(0, 10);
+        const k = _dayKey(ms);
         itemsByDay[k] = (itemsByDay[k] || 0) + 1;
       }
       // A Deep that did not raise the grade is refunded on the CLIENT after the
@@ -161,6 +166,8 @@ export default async function handler(req, res) {
       if (ms >= cutoffs.day) items.day++;
       if (ms >= cutoffs.week) items.week++;
       if (ms >= cutoffs.month) items.month++;
+      const _u = doc.ref.parent.parent && doc.ref.parent.parent.id;
+      if (_u) { if (ms >= cutoffs.day) _scanUsers.day.add(_u); if (ms >= cutoffs.week) _scanUsers.week.add(_u); if (ms >= cutoffs.month) _scanUsers.month.add(_u); }
       const cp = d.clientPlatform;
       const plat = (cp === 'ios' || cp === 'android') ? cp : (cp ? 'web' : null);
       if (plat) {
@@ -238,7 +245,7 @@ export default async function handler(req, res) {
       }
       if (ms >= cutoffs.day) { revenue.dayCents += amt; revenue[pfx + 'DayCents'] += amt; revenue[pfx + 'NetDayCents'] += netCents; }
       if (ms >= cutoffs.week) { revenue.weekCents += amt; revenue[pfx + 'WeekCents'] += amt; revenue[pfx + 'NetWeekCents'] += netCents; }
-      if (ms >= cutoffs.month) { revenue.monthCents += amt; revenue[pfx + 'MonthCents'] += amt; revenue[pfx + 'NetMonthCents'] += netCents; const k = new Date(ms).toISOString().slice(0, 10); revByDay[k] = (revByDay[k] || 0) + netCents; }
+      if (ms >= cutoffs.month) { revenue.monthCents += amt; revenue[pfx + 'MonthCents'] += amt; revenue[pfx + 'NetMonthCents'] += netCents; const k = _dayKey(ms); revByDay[k] = (revByDay[k] || 0) + netCents; }
     }
 
     // Avg cost of the last ~100 REAL assessments (excludes slab-checks + errored
@@ -300,7 +307,7 @@ export default async function handler(req, res) {
         if (!Number.isNaN(ms)) {
           if (ms >= cutoffs.day) spend.dayCents += cents;
           if (ms >= cutoffs.week) spend.weekCents += cents;
-          if (ms >= cutoffs.month) { spend.monthCents += cents; const k = new Date(ms).toISOString().slice(0, 10); spendByDay[k] = (spendByDay[k] || 0) + cents; }
+          if (ms >= cutoffs.month) { spend.monthCents += cents; const k = _dayKey(ms); spendByDay[k] = (spendByDay[k] || 0) + cents; }
         }
         if (t.kind === 'basic' && !Number.isNaN(ms)) _addKind(basicCost, ms, cents);
         if (!_uncharged(t.kind) && cost > 0 && !Number.isNaN(ms)) {
@@ -556,18 +563,18 @@ export default async function handler(req, res) {
     // 30-day daily series (net revenue vs total spend incl. infra) for the chart.
     const series = [];
     for (let i = 29; i >= 0; i--) {
-      const k = new Date(now - i * DAY).toISOString().slice(0, 10);
+      const _cal = new Date(now - i * DAY).toISOString().slice(0, 10), k = _cal;
       series.push({
-        date: k.slice(5),
+        date: _cal.slice(5),
         revCents: revByDay[k] || 0,
-        spendCents: (spendByDay[k] || 0) + INFRA_DAILY + (adByDay[k] || 0),
+        spendCents: (spendByDay[k] || 0) + INFRA_DAILY + (adByDay[_cal] || 0),
         signups: signupsByDay[k] || 0,
         assessments: itemsByDay[k] || 0,
       });
     }
 
     return res.status(200).json({
-      accounts, items, platforms, revenue, spend, spendBreakdown, series, devCost,
+      accounts, items, scanUsers: { day: _scanUsers.day.size, week: _scanUsers.week.size, month: _scanUsers.month.size }, platforms, revenue, spend, spendBreakdown, series, devCost,
       credits: { avgAssessmentCost: +avgAssessmentCost.toFixed(4) },
       perCredit: {
         day: perCredit.day.credits ? +(perCredit.day.net / 100 / perCredit.day.credits).toFixed(4) : null,

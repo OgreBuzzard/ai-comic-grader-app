@@ -143,9 +143,10 @@ export default async function handler(req, res) {
   try { parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); } catch (_) {}
   const cost = costOf(j.usage || {}, model, '5m');
 
+  const timingKey = `basic_${stamp}_${Math.random().toString(36).slice(2, 8)}`;
   // Log cost + speed (kind:'basic'); awaited so Vercel does not freeze it mid-write.
   try {
-    await db.collection('assessment_timings').doc(`basic_${stamp}_${Math.random().toString(36).slice(2, 8)}`).set({
+    await db.collection('assessment_timings').doc(timingKey).set({
       kind: 'basic', uid, createdAt: new Date().toISOString(), totalMs: ms, model: j.model || model,
       inputTokens: (j.usage && j.usage.input_tokens) || 0, outputTokens: (j.usage && j.usage.output_tokens) || 0,
       cacheReadTokens: (j.usage && j.usage.cache_read_input_tokens) || 0, cacheWriteTokens: (j.usage && j.usage.cache_creation_input_tokens) || 0,
@@ -181,6 +182,7 @@ export default async function handler(req, res) {
       defects,
     },
     basicUsesLeft: usesLeft,
+    _diagnostics: { timingKey },   // stored on the item like Main's, so admin counts the run
     usage: { ms, costUsd: Number(cost.toFixed(6)), model: j.model || model },
   });
 }

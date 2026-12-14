@@ -290,6 +290,7 @@
   const TRACKER_SLIDE_TIME = 2000;
   const RESULTS_SLIDE_TIME = 2000;  // Results panel slides up with the chest, same duration
   const OVERLAY_SLIDE_TIME = 2000;  // Progress overlay slides in from the right
+  const BASIC_OVERLAY_SLIDE_TIME = 1000;  // Basic's faster slide (Matt, 2026-12-14)
 
   // ── CSS injection ───────────────────────────────────────────────────
   // Self-contained .rg-scan-* prefix avoids any class collision.
@@ -1342,6 +1343,12 @@
     // Trigger the slide-in @keyframes animation by adding the slide-in
     // class to BOTH elements. They animate in lockstep because they
     // share the same keyframes definition.
+    // Basic: the overlay slides in (and later out) in 1.0s instead of 2.0s.
+    // Inline duration overrides the class animation for both directions.
+    if (_lastKind === 'basic') {
+      boxes.style.animationDuration = BASIC_OVERLAY_SLIDE_TIME + 'ms';
+      overlay.style.animationDuration = BASIC_OVERLAY_SLIDE_TIME + 'ms';
+    }
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         boxes.classList.add('slide-in');
@@ -1628,7 +1635,9 @@
     // S24: remembered so revealScannedPhoto() can tell a Batch run from every
     // other one without the caller having to say so. Both callers pass 'front'.
     _lastKind = kind;
-    _scanDurationMs = (kind === 'corner' || kind === 'full') ? 900
+    // Basic (free, 2 photos, 3-5s API): 1.0s per scan, no coin (Matt, 2026-12-14).
+    _scanDurationMs = (kind === 'basic') ? 1000
+      : (kind === 'corner' || kind === 'full') ? 900
       : (kind === 'restoration') ? 2000
       : (kind === 'batch' || kind === 'concierge') ? 900          // S22: Deep speed, 10 images, one sweep
       : SCAN_DURATION;
@@ -1638,6 +1647,7 @@
     // coins (2 credits), then the ordinary reveal - it is one book, not five.
     _firstPhotoDelayMs = (kind === 'batch' || kind === 'concierge')
       ? CHEST_SLIDE_DELAY + CHEST_SLIDE_TIME + COIN_STACK_TOTAL
+      : (kind === 'basic') ? CHEST_SLIDE_DELAY + CHEST_SLIDE_TIME
       : FIRST_PHOTO_DELAY;
 
     const activeSlots = slotTable
@@ -1703,7 +1713,7 @@
         playCoinStack(cancelToken, kind === 'concierge' ? 2 : 3);
       }, CHEST_SLIDE_DELAY + CHEST_SLIDE_TIME);
       cancelToken._timers.add(t);
-    } else {
+    } else if (kind !== 'basic') {   // Basic is free: no coin
       const coinTimer = setTimeout(() => {
         if (cancelToken.cancelled) return;
         playCoinDrop(cancelToken);
