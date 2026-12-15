@@ -301,8 +301,8 @@ export default async function handler(req, res) {
       const imgs0 = Array.isArray(raw.images) ? raw.images : [];
       if (imgs0.length) { const f = imgs0[0]; thumbUrl = typeof f === 'string' ? f : (f && f.url) || null; }
       const inlineThumb = flat.thumbnail || raw.thumbnail || null;
-      const tier = (Array.isArray(raw.interiorImages) && raw.interiorImages.length) ? 3
-                 : ((highGradeAssessed || flat.highGradeTier === true) ? 2 : 1);
+      const tier = (Array.isArray(raw.interiorImages) && raw.interiorImages.length) ? 4
+                 : ((highGradeAssessed || flat.highGradeTier === true) ? 3 : ((raw.roboGrade && raw.roboGrade.tier === 'basic') ? 1 : 2));
       let fmvRange = null;
       try {
         const g = (flat.cgcGrade || flat.assessedCGCGrade); // || not ?? — cgcGrade is often "" (empty)

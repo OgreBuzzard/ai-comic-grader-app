@@ -49,7 +49,7 @@
     const _v2on = !!(window.RG_V2_DISPLAY && window.RGScoreV2 && rg.frontScore != null);
     const _v2 = _v2on ? window.RGScoreV2.fromSubscores({ front: rg.frontScore, back: rg.backScore, spine: rg.spineScore, interior: rg.interiorScore }, 'comic') : null;
     // Scoring v3 (preview via ?v3=1): half-point 0-10 grade + PM. Comics only.
-    const _v3 = (window.RG_V3_DISPLAY && window.RoboScoreV3 && comic && comic.type !== 'card' && rg.frontScore != null) ? window.RoboScoreV3.forComic(comic) : null;
+    const _v3 = (window.RG_V3_DISPLAY !== false && window.RoboScoreV3 && comic && comic.type !== 'card' && rg.frontScore != null) ? window.RoboScoreV3.forComic(comic) : null;
     const _v3parts = _v3 ? window.RoboScoreV3.gradeParts(_v3.grade) : null;
     const _v3whole = _v3parts ? _v3parts.whole : null;
     const _v3frac  = _v3parts ? _v3parts.frac : null;
@@ -314,7 +314,7 @@
       <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:12px">
         ${_v3 ? window.RoboScoreV3.scoreBox({
           grade: _v3.grade,
-          stars: (comic && comic.fullAssessmentRan) ? 3 : (comic && (comic.deepAssessmentRan || comic.highGradeTier || (comic.roboGrade && comic.roboGrade.deepAssessmentRan))) ? 2 : 1,
+          stars: (comic && comic.fullAssessmentRan) ? 4 : (comic && (comic.deepAssessmentRan || comic.highGradeTier || (comic.roboGrade && comic.roboGrade.deepAssessmentRan))) ? 3 : (comic && comic.roboGrade && comic.roboGrade.tier === 'basic') ? 1 : 2,   // Basic 1, Main 2, Deep 3, Full 4
           restoStar: !!(comic && comic.restorationCheckRan), restoColor: '#b58be0',
           footer: 'version', footerText: 'V' + (window.RG_GRADING_VERSION || '4.81'),  // APP version (bumps to 5.0), not the engine schema version
           // "(+)": the subscores summed ABOVE this depth's cap and a deeper
@@ -457,7 +457,7 @@
     const _v2 = (window.RGScoreV2 && _hasSubs) ? window.RGScoreV2.fromSubscores(cardSubs, "card") : null;
     const gradeLabel = _v2 ? _v2.grade : (window.RGScoreV2 && score != null ? window.RGScoreV2.gradeFromScore(score) : (scoreRounded != null ? String(scoreRounded) : ""));
     // Card v3 (half-point). forCard reads cardData.robograde; caps Main 9.0 / Deep 10 / slab 9.5.
-    const _cv3 = (window.RG_V3_DISPLAY && window.RoboScoreV3) ? window.RoboScoreV3.forCard(item) : null;
+    const _cv3 = (window.RG_V3_DISPLAY !== false && window.RoboScoreV3) ? window.RoboScoreV3.forCard(item) : null;
     const _cSub = n => (n == null ? "—" : Number.isInteger(n) ? String(n) : Number(n).toFixed(1));
 
     // subs order (from CONFIG.card): surface, corners, edges, centering.
@@ -475,7 +475,7 @@
     // S22: PM removed - the card panel drew its own +/- from the same depth +
     // photo-penalty lookup as the comic one. 0 so the render below drops it.
     const precision = 0;
-    const _stars = _deep ? 2 : 1;
+    const _stars = _deep ? 3 : 2;   // cards: Main 2, Deep 3 (2026-12-13)
     // Show the version that PERFORMED this assessment (stored on the item),
     // not the current app version. "card-v1" was an old placeholder — skip it.
     const _storedVer = (rg && rg.version && rg.version !== "card-v1" && rg.version)

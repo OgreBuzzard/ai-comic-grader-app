@@ -69,10 +69,10 @@ export default async function handler(req, res) {
   const label = [title, issueNumber].filter(Boolean).join(' #');
   const prompt = `You are verifying whether a Mark Jewelers (or Diamond Sales) advertising INSERT is present in a comic book${label ? ` (${label})` : ''}.
 
-A Mark Jewelers / Diamond Sales insert is a thin advertising card/leaf bound into the CENTER (centerfold) of PX/commissary copies. It is a separate glossy or newsprint ad, distinct from the comic's own story pages.
+A Mark Jewelers / National Diamond Sales insert is a thin advertising section bound into the CENTER (centerfold) of PX/commissary copies, usually four pages. It is a separate glossy or heavier-stock ad, distinct from the comic's own story pages. Mark Jewelers inserts show rows of wedding and engagement rings with prices; National Diamond Sales inserts show diamond rings and jewelry.
 
 Answer these two questions from the images:
-1. present — Does IMAGE 1 (the centerfold) contain a bound-in advertising insert (typically a Mark Jewelers or Diamond Sales jewelry/mail-order ad)? true if an insert is clearly present, false if the centerfold shows only normal story pages with no insert.
+1. present — Does IMAGE 1 (the centerfold) contain a bound-in advertising insert (typically a Mark Jewelers or National Diamond Sales jewelry ad showing ring listings)? true if an insert is clearly present, false if the centerfold shows only normal story pages with no insert.
 2. sameBook — Does the front cover visible in IMAGE 2${frontBlock ? ', compared to the reference front cover in IMAGE 3,' : ''} appear to be the SAME comic (same title/issue/copy) as the book with the insert? true if it matches, false if it is clearly a different book, null if you cannot tell.
 
 Respond with STRICT JSON only, no prose:

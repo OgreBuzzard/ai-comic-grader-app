@@ -4027,7 +4027,7 @@ function renderCardLabelMarkup(comic, opts) {
     if ([subs.surface, subs.corners, subs.edges, subs.centering].some(v => v != null)) grade = window.RGScoreV2.fromSubscores(subs, 'card').grade;
   }
   if ((grade === '' || grade == null) && rg.score != null && window.RGScoreV2) grade = window.RGScoreV2.gradeFromScore(rg.score);
-  if (window.RG_V3_DISPLAY && window.RoboScoreV3) { const _rc = window.RoboScoreV3.forCard(comic); if (_rc) grade = window.RoboScoreV3.formatGrade(_rc.grade); }  // card v3 wins
+  if (window.RG_V3_DISPLAY !== false && window.RoboScoreV3) { const _rc = window.RoboScoreV3.forCard(comic); if (_rc) grade = window.RoboScoreV3.formatGrade(_rc.grade); }  // card v3 wins
   const gradeStr = String(grade == null ? '' : grade);
   const gm = gradeStr.match(/^(\d+)([+\-]|\.\d)?$/);
   const gBase = gm ? gm[1] : gradeStr;
@@ -4047,7 +4047,7 @@ function renderCardLabelMarkup(comic, opts) {
 
   const _deep = !!comic.deepAssessmentRan;
   const _full = !!comic.fullAssessmentRan;
-  let _t = 1; if (_full) _t = 3; else if (_deep) _t = 2;
+  let _t = 2; if (_full) _t = 4; else if (_deep) _t = 3;   // cards: Main 2, Deep 3
   const _starFill = perfect10 ? '#5a3f06' : '#b8d820';
   const _star = () => `<svg viewBox="0 0 24 24" style="height:1em;width:1em;display:inline-block;vertical-align:middle"><path d="M12.00,2.00 15.64,6.98 21.51,8.91 17.90,13.92 17.88,20.09 12.00,18.20 6.12,20.09 6.10,13.92 2.49,8.91 8.36,6.98Z" fill="${_starFill}"/></svg>`;
   let _stars = ''; for (let i = 0; i < _t; i++) _stars += _star();
@@ -4187,7 +4187,7 @@ export function renderLabelMarkup(comic, opts) {
     const _full = !!comic.fullAssessmentRan;
     const _deep = !!(comic.deepAssessmentRan || comic.highGradeTier || (comic.roboGrade && comic.roboGrade.deepAssessmentRan));
     const _restoRan = !!comic.restorationCheckRan;
-    let _t = 1; if (_full) _t = 3; else if (_deep) _t = 2;
+    let _t = 2; if (_full) _t = 4; else if (_deep) _t = 3; else if (comic.roboGrade && comic.roboGrade.tier === 'basic') _t = 1;   // Basic 1, Main 2, Deep 3, Full 4
     // S17: chunky SVG star (short points, thick center) in the score color, not
     // the pointy Unicode ★. Size comes from the .rg-stars CSS per format (the
     // SVG fills the line via height:1em). Restoration star is purple.
@@ -4195,7 +4195,6 @@ export function renderLabelMarkup(comic, opts) {
     const _star = (c) => `<svg viewBox="0 0 24 24" style="height:1em;width:1em;display:inline-block;vertical-align:middle"><path d="M12.00,2.00 15.64,6.98 21.51,8.91 17.90,13.92 17.88,20.09 12.00,18.20 6.12,20.09 6.10,13.92 2.49,8.91 8.36,6.98Z" fill="${c}"/></svg>`;
     let _s = '';
     for (let i = 0; i < _t; i++) _s += _star(_green);
-    if (_restoRan) _s += _star('#b58be0');
     return `<div class="rg-stars">${_s}</div>`;
   })();
 
@@ -4226,7 +4225,7 @@ export function renderLabelMarkup(comic, opts) {
   // the 0-100 number. Every numeric use of `score` above already ran; this only
   // changes what prints. Precision (a 0-100-scale ±N) is dropped since it doesn't
   // apply to the tier grade.
-  if (window.RG_V3_DISPLAY && window.RoboScoreV3 && comic && comic.type !== 'card' && rg && rg.frontScore != null) {
+  if (window.RG_V3_DISPLAY !== false && window.RoboScoreV3 && comic && comic.type !== 'card' && rg && rg.frontScore != null) {
     // Scoring v3 (?v3=1): half-point grade + PM on the printed label.
     const _v3 = window.RoboScoreV3.forComic(comic);
     if (_v3) { score = window.RoboScoreV3.formatGrade(_v3.grade); }  // keep versionStr = app version (shown at bottom)

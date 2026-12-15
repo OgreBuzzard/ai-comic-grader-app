@@ -2115,7 +2115,7 @@ function renderItemsList() {
           ${ebayLine(it.ebayAsk, true)}
         </div>
         <div class="meta" style="display:flex;flex-direction:column;align-items:center;gap:1px;min-width:46px;">
-          <div title="${it.tier === 3 ? 'Full' : it.tier === 2 ? 'Deep' : 'Main'} assessment" style="font-size:10px;color:#7aa838;letter-spacing:1px;height:12px;line-height:12px">${'★'.repeat(it.tier || 1)}</div>
+          <div title="${it.tier === 4 ? 'Full' : it.tier === 3 ? 'Deep' : it.tier === 2 ? 'Main' : 'Basic'} assessment" style="font-size:10px;color:#7aa838;letter-spacing:1px;height:12px;line-height:12px">${'★'.repeat(it.tier || 1)}</div>
           <div style="text-align:center;line-height:1.05;">
             <div class="big" style="color:#b8d820;">${_rgCell(it)}</div>
             <div class="label">RG</div>
@@ -2519,7 +2519,7 @@ function renderUserDetail(user, items, publicRate) {
           ${ebayLine(it.ebayAsk, true)}
             </div>
             <div class="meta" style="display:flex;flex-direction:column;align-items:center;gap:1px;min-width:46px;">
-              <div title="${it.tier === 3 ? 'Full' : it.tier === 2 ? 'Deep' : 'Main'} assessment" style="font-size:10px;color:#7aa838;letter-spacing:1px;height:12px;line-height:12px">${'★'.repeat(it.tier || 1)}</div>
+              <div title="${it.tier === 4 ? 'Full' : it.tier === 3 ? 'Deep' : it.tier === 2 ? 'Main' : 'Basic'} assessment" style="font-size:10px;color:#7aa838;letter-spacing:1px;height:12px;line-height:12px">${'★'.repeat(it.tier || 1)}</div>
               <div style="text-align:center;line-height:1.05;"><div class="big" style="color:#b8d820;">${_rgCell(it)}</div><div class="label">RG</div></div>
               <div style="text-align:center;line-height:1.05;"><div class="big" style="color:#7fd0ff;">${_pgCell(it.assessedCGCGrade ?? it.assessedPSAGrade)}</div><div class="label">PG</div></div>
             </div>
@@ -3124,7 +3124,7 @@ const RGV2 = (function () {
     return s ? '<span style="display:inline-flex;gap:1px;align-items:center;line-height:1">' + s + '</span>' : "";
   }
   function scoreBox(o) {
-    o = o || {};
+    o = o || {}; o.restoStar = false;   // purple restoration star retired; max 4 stars (Matt, 2026-12-14)
     var size = o.size || 104;
     var numColor = o.numColor || "#b8d820";
     var starColor = o.starColor || numColor;
@@ -3333,7 +3333,7 @@ function renderItemDetail(it) {
   };
 
   // S20: assessment tier for the RG-box stars (1 Main / 2 Deep / 3 Full).
-  const tier = (it.interiorImages && it.interiorImages.length) ? 3 : ((it.cornerImages && it.cornerImages.length) ? 2 : 1);
+  const tier = (it.interiorImages && it.interiorImages.length) ? 4 : ((it.cornerImages && it.cornerImages.length) ? 3 : ((it.roboGrade && it.roboGrade.tier === 'basic') ? 1 : 2));
   const pqColors = { 'White':'#f7f7f2','Off-White to White':'#f0ece6','Off-White':'#efe8d8','Cream to Off-White':'#efe4cf','Cream':'#eeddb8','Light Tan to Cream':'#e6d3a8','Tan to Off-White':'#e0cfa8','Brittle':'#d9c090' };
   const ownColor = { Sold:'#e8c257', Watching:'#7fd0ff', Print:'#c9a0ff', Owned:'var(--accent)' };
   document.querySelector('main').innerHTML = `
@@ -4001,11 +4001,11 @@ let _catRows = null, _catGroups = null, _catSel = null, _catLoading = false, _ca
 const _CAT_STAR = "M12,2 15.64,6.98 21.51,8.91 17.9,13.92 17.88,20.09 12,18.2 6.12,20.09 6.1,13.92 2.49,8.91 8.36,6.98Z";
 function _catStars(n, px, resto) {
   let out = '';
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     out += `<svg viewBox="0 0 24 24" width="${px}" height="${px}" style="display:inline-block;vertical-align:middle"><path d="${_CAT_STAR}" fill="${i < n ? '#e8c257' : '#2f3a2a'}"/></svg>`;
   }
-  if (resto) out += `<svg viewBox="0 0 24 24" width="${px}" height="${px}" style="display:inline-block;vertical-align:middle"><path d="${_CAT_STAR}" fill="#b58be0"/></svg>`;
-  return `<span style="display:inline-flex;gap:1px;align-items:center;line-height:1" title="${n === 3 ? 'Full' : n === 2 ? 'Deep' : 'Main'} assessment">${out}</span>`;
+  if (false && resto) out += `<svg viewBox="0 0 24 24" width="${px}" height="${px}" style="display:inline-block;vertical-align:middle"><path d="${_CAT_STAR}" fill="#b58be0"/></svg>`;
+  return `<span style="display:inline-flex;gap:1px;align-items:center;line-height:1" title="${n === 4 ? 'Full' : n === 3 ? 'Deep' : n === 2 ? 'Main' : 'Basic'} assessment">${out}</span>`;
 }
 
 // Image group labels, matching the item detail exactly.
@@ -4223,7 +4223,7 @@ function _catRow(x) {
     subs: v3 ? v3.subscores : null,
     rgRaw: rg.score ?? null,
     pq: x.pageQuality || rg.pageQuality || '',
-    stars: isFull ? 3 : (isDeep ? 2 : 1),
+    stars: isFull ? 4 : (isDeep ? 3 : ((x.roboGrade && x.roboGrade.tier === 'basic') ? 1 : 2)),
     restored: !!(x.restorationHighConfidence || (x.cgcNotes && /\b(RC|restored|restoration|conserved)\b/i.test(x.cgcNotes))),
     restoRan: !!x.restorationCheckRan,
     askingPrice: x.askingPrice ?? null,

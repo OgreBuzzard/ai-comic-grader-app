@@ -331,7 +331,7 @@
     return s ? '<span style="display:inline-flex;gap:1px;align-items:center;line-height:1">' + s + '</span>' : "";
   }
   function scoreBox(o) {
-    o = o || {};
+    o = o || {}; o.restoStar = false;   // purple restoration star retired; max 4 stars (Matt, 2026-12-14)
     var size = o.size || 104;
     var numColor = o.numColor || "#b8d820";
     var starColor = o.starColor || numColor;
@@ -2596,7 +2596,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.11";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.12";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2607,7 +2607,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.11");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.12");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -3506,7 +3506,7 @@ function _ebayAsksQuery(item, grade) {
 function buildPredictedGradeBox(badgesHtml, pqHtml, fmvMatch, showDisclaimer, ebayQuery) {
   const hdr = "font-size:12px;font-weight:800;letter-spacing:1.5px;color:#fff;text-transform:uppercase;text-align:center;line-height:1.15";
   // v6.65: gold, not white - see EBAY_INK / FMV_INK above. The header stays white.
-  const fmvBlock = fmvMatch ? `<div style="${hdr};margin-top:16px">FMV</div><div style="color:${FMV_INK};font-weight:800;font-size:20px;line-height:1;letter-spacing:0.01em;white-space:nowrap;margin-top:6px;text-align:center">${formatFMVCompact(fmvMatch)}</div>` : "";
+  const fmvBlock = fmvMatch ? `<div style="${hdr};margin-top:16px">FMV</div><div style="color:${FMV_INK};font-weight:800;font-size:20px;line-height:1;letter-spacing:0.01em;white-space:nowrap;margin-top:6px;text-align:center">${fmvMatch.masked ? "$$$?" : formatFMVCompact(fmvMatch)}</div>` : "";
   const disc = showDisclaimer ? `<div style="font-size:10px;color:#6a5a4a;text-align:center;line-height:1.4;margin-top:14px;font-style:italic">Independent prediction. Robograder is not affiliated with any encapsulation grading or price guide service.</div>` : "";
   // v6.33: full width, not max-width:66%. The box was a fixed fraction of the
   // column, so a long page-quality string ("Cream to Off-White") had nowhere
@@ -4030,7 +4030,7 @@ function tabPanelOpen(item, key) {
 // one glance, and the unlocked-but-unaffordable case looks different from the
 // locked one.
 const ASSESSMENT_MAP_NODES = [
-  { key: 'main',   label: 'MAIN',          cost: 1, stars: 1, dep: null,
+  { key: 'main',   label: 'MAIN',          cost: 1, stars: 2, dep: null,
     ran: it => !!(it && (it.roboGrade || it.aiAssessment)),
     open: () => true },
   { key: 'sig',    label: 'SIGNATURE CHECK', cost: 0, stars: 0, dep: 'main',
@@ -4038,22 +4038,22 @@ const ASSESSMENT_MAP_NODES = [
     open: it => typeof hasIdentifiedSignatures === 'function' && hasIdentifiedSignatures(it) },
   { key: 'insert', label: 'INSERT CHECK',  cost: 0, stars: 0, dep: 'main',
     ran: it => !!it.insertFinding || (it.insertImages || []).some(Boolean),
-    open: it => !!(it.title && it.issue && typeof window.matchInsert === 'function' &&
+    open: it => !isBasicItem(it) && !!(it.title && it.issue && typeof window.matchInsert === 'function' &&
                    (window.matchInsert(it.title, it.issue) ||
                     (typeof window.matchInsertCandidate === 'function' &&
                      window.matchInsertCandidate(it.title,
                        parseInt((String(it.issueDate || '').match(/\b(19|20)\d{2}\b/) || [])[0], 10))))) },
   { key: 'coupon', label: 'COUPON CHECK',  cost: 0, stars: 0, dep: 'main',
     ran: it => !!it.couponFinding || (it.couponImages || []).some(Boolean),
-    open: it => !!(it.title && it.issue && typeof window.matchCoupon === 'function' &&
+    open: it => !isBasicItem(it) && !!(it.title && it.issue && typeof window.matchCoupon === 'function' &&
                    window.matchCoupon(it.title, it.issue)) },
   { key: 'uv',     label: 'UV CHECK',      cost: 0, stars: 0, dep: 'main',
     ran: it => typeof isRestorationCheckComplete === 'function' && isRestorationCheckComplete(it),
     open: it => typeof showRestorationTier === 'function' && showRestorationTier(it) },
-  { key: 'deep',   label: 'DEEP',          cost: 1, stars: 2, dep: 'main',
+  { key: 'deep',   label: 'DEEP',          cost: 1, stars: 3, dep: 'main',
     ran: it => typeof isDeepAssessmentComplete === 'function' && isDeepAssessmentComplete(it),
     open: it => typeof showDeepTier === 'function' && showDeepTier(it) },
-  { key: 'full',   label: 'FULL',          cost: 1, stars: 3, dep: 'deep',
+  { key: 'full',   label: 'FULL',          cost: 1, stars: 4, dep: 'deep',
     ran: it => typeof isFullAssessmentComplete === 'function' && isFullAssessmentComplete(it),
     open: it => typeof showFullTier === 'function' && showFullTier(it) },
   { key: 'batch',  label: 'BATCH',         cost: 3, stars: 0, dep: 'deep',
@@ -4482,14 +4482,14 @@ function assessmentTierStars(item, opts) {
   const size = opts.size || 10;
   const color = opts.color || "currentColor";
   if (!item || !item.roboGrade) return "";
-  let tier = 1;
-  if (isFullAssessmentComplete(item)) tier = 3;
-  else if (isDeepAssessmentComplete(item)) tier = 2;
+  let tier = 2;   // Basic 1, Main 2, Deep 3, Full 4 (2026-12-13)
+  if (isFullAssessmentComplete(item)) tier = 4;
+  else if (isDeepAssessmentComplete(item)) tier = 3;
+  else if (item.roboGrade.tier === "basic") tier = 1;
   const restorationRan = isRestorationCheckComplete(item);
   const PURPLE = "#b58be0";
   let stars = "";
   for (let i = 0; i < tier; i++) stars += tierStarSVG(size, color);
-  if (restorationRan) stars += tierStarSVG(size, PURPLE);
   return `<span style="line-height:1;white-space:nowrap;display:inline-flex;gap:1px;align-items:center">${stars}</span>`;
 }
 
@@ -4701,7 +4701,10 @@ function showDeepTier(item) {
 function showFullTier(item) {
   return !!(item && (item.fullUnlocked === true || isFullAssessmentEligible(item) || isFullAssessmentComplete(item)));
 }
+// Basic books get none of the follow-on checks (UV, Signature, Insert, Coupon).
+function isBasicItem(item) { return !!(item && item.roboGrade && item.roboGrade.tier === "basic"); }
 function showRestorationTier(item) {
+  if (isBasicItem(item)) return false;
   return !!(item && (item.restorationUnlocked === true || isRestorationEligible(item) || isRestorationCheckComplete(item)));
 }
 // S22: whether the RUN button is offered. The tier itself keeps showing once a
@@ -4718,6 +4721,7 @@ function getSignatures(item) {
 }
 
 function hasIdentifiedSignatures(item) {
+  if (isBasicItem(item)) return false;
   return getSignatures(item).length > 0;
 }
 
@@ -4945,11 +4949,11 @@ function buildListBadge(c) {
     // v3 comics: shared score box (stars + number only; no PM/version in List — too small).
     if (_v3g != null) {
       const _r3 = rgV3ForComic(c);
-      return window.RoboScoreV3.scoreBox({ grade: _r3.grade, stars: isFullAssessmentComplete(c) ? 3 : isDeepAssessmentComplete(c) ? 2 : 1, restoStar: isRestorationCheckComplete(c), restoColor: '#b58be0', footer: '', size: 56, numSize: 36, numColor: numColor, starColor: numColor, bg: bgColor, borderColor: borderColor });
+      return window.RoboScoreV3.scoreBox({ grade: _r3.grade, stars: isFullAssessmentComplete(c) ? 4 : isDeepAssessmentComplete(c) ? 3 : (c && c.roboGrade && c.roboGrade.tier === 'basic') ? 1 : 2, restoStar: isRestorationCheckComplete(c), restoColor: '#b58be0', footer: '', size: 56, numSize: 36, numColor: numColor, starColor: numColor, bg: bgColor, borderColor: borderColor });
     }
     if (RG_V3_DISPLAY && c.type === "card" && window.RoboScoreV3) {
       const _rc = window.RoboScoreV3.forCard(c);
-      if (_rc) return window.RoboScoreV3.scoreBox({ grade: _rc.grade, stars: (c.deepAssessmentRan || c.fullAssessmentRan || c.highGradeTier) ? 2 : 1, footer: '', size: 56, numSize: 36, numColor: numColor, starColor: numColor, bg: bgColor, borderColor: borderColor });
+      if (_rc) return window.RoboScoreV3.scoreBox({ grade: _rc.grade, stars: (c.deepAssessmentRan || c.fullAssessmentRan || c.highGradeTier) ? 3 : 2, footer: '', size: 56, numSize: 36, numColor: numColor, starColor: numColor, bg: bgColor, borderColor: borderColor });
     }
     // Score stays DEAD CENTER (cardinal rule). Stars are an absolutely-positioned
     // overlay near the top so they never displace the number.
@@ -8132,7 +8136,7 @@ function showDetail(id) {
       // S20: Deep unlocked but not yet run — compact badge instead of 4 empty
       // slots. Tapping Edit reveals the capture slots.
       html += `<div onclick="showEditToSection('${esc(selected.id)}','deep')" style="margin-top:14px;padding:14px;background:#152e10;border:1.5px solid #4a7028;border-radius:12px;text-align:center;cursor:pointer">
-        <div style="line-height:1;margin-bottom:8px;opacity:0.5">${tierStarSVG(15, "#b8d820")}${tierStarSVG(15, "#b8d820")}</div>
+        <div style="line-height:1;margin-bottom:8px;opacity:0.5">${tierStarSVG(15, "#b8d820")}${tierStarSVG(15, "#b8d820")}${tierStarSVG(15, "#b8d820")}</div>
         <div style="font-size:12px;font-weight:800;letter-spacing:1.5px;color:#b8d820;margin-bottom:5px">DEEP ASSESSMENT AVAILABLE</div>
         <div style="font-size:12px;color:#9cc76a;line-height:1.45;margin-bottom:10px">Add 6 more images for a more accurate grade — free if it doesn't go up.</div>
         <button class="rg-btn rg-btn-assess rg-btn-silver" style="pointer-events:none;display:inline-block">RUN DEEP ASSESSMENT</button>
@@ -8182,7 +8186,7 @@ function showDetail(id) {
   let _batchCard = "";
   if (!isSample && isBatchEligible(selected) && !hasBatchRun(selected)) {
     _batchCard = `<div onclick="showEditToSection('${esc(selected.id)}','batch')" style="margin-top:14px;padding:14px;background:#152e10;border:1.5px solid #4a7028;border-radius:12px;text-align:center;cursor:pointer">
-        <div style="line-height:1;margin-bottom:8px;opacity:0.5">${tierStarSVG(15, "#b8d820")}${tierStarSVG(15, "#b8d820")}</div>
+        <div style="line-height:1;margin-bottom:8px;opacity:0.5">${tierStarSVG(15, "#b8d820")}${tierStarSVG(15, "#b8d820")}${tierStarSVG(15, "#b8d820")}</div>
         <div style="font-size:12px;font-weight:800;letter-spacing:1.5px;color:#b8d820;margin-bottom:5px">BATCH ASSESSMENT AVAILABLE</div>
         <div style="font-size:12px;color:#9cc76a;line-height:1.45;margin-bottom:10px">Re-runs both Main and Deep ${BATCH_N} times each to provide a range and cumulative average grade. A total of ${BATCH_N * 2} assessments for ${BATCH_CREDIT_COST} credits.</div>
         <button class="rg-btn rg-btn-assess rg-btn-silver" style="pointer-events:none;display:inline-block">RUN BATCH &times;${BATCH_N}</button>
@@ -8194,7 +8198,7 @@ function showDetail(id) {
   if (!isFullAssessmentComplete(selected) && isDeepAssessmentComplete(selected) && showFullTier(selected)) {
     const _np = (typeof isNearPerfectForFull === "function") && isNearPerfectForFull(selected);
     html += `<div onclick="showEditToSection('${esc(selected.id)}','full')" style="margin-top:14px;padding:14px;background:#1c1608;border:1.5px solid #7a5e1e;border-radius:12px;text-align:center;cursor:pointer">
-        <div style="line-height:1;margin-bottom:8px;opacity:0.6">${tierStarSVG(15, "#f0c53a")}${tierStarSVG(15, "#f0c53a")}${tierStarSVG(15, "#f0c53a")}</div>
+        <div style="line-height:1;margin-bottom:8px;opacity:0.6">${tierStarSVG(15, "#f0c53a")}${tierStarSVG(15, "#f0c53a")}${tierStarSVG(15, "#f0c53a")}${tierStarSVG(15, "#f0c53a")}</div>
         <div style="font-size:12px;font-weight:800;letter-spacing:1.5px;color:#f0c53a;margin-bottom:5px">FULL ASSESSMENT AVAILABLE</div>
         <div style="font-size:12px;color:#d8c58a;line-height:1.45;margin-bottom:10px">${_np ? "This book is near-perfect — a Full can confirm a perfect 10." : "Add 6 interior &amp; structure photos to confirm the grade."}</div>
         <button class="rg-btn rg-btn-assess rg-btn-gold" style="pointer-events:none;display:inline-block">RUN FULL ASSESSMENT</button>
@@ -8319,6 +8323,10 @@ function showDetail(id) {
   const predictedBadge = predictedGradeValue ? buildBadge(normalizeGrade(predictedGradeValue), "predicted", "", false, isFullAssessmentComplete(selected), isDeepAssessmentComplete(selected), _detailRestored, !!selected.couponQualified, !!selected.gradeAtCeiling) : null;
   const predictionBoxes = [ cgcOfficialBadge, psaOfficialBadge, cardPsaBadge, predictedBadge ].filter(Boolean);
   const isGraded = !_isCardItem && !!(selected.cgcGrade || selected.psaGrade);
+  // Basic (2026-12-14, Matt): same Predicted Grade box, but "?" for the PG and
+  // "$$$?" for the FMV when the book has one. No eBay line.
+  const _basicDetail = !_isCardItem && isBasicItem(_aSrc) && !isGraded;
+  if (_basicDetail) predictionBoxes.push(buildBadge("?", "predicted", "", false));
   const hasInteriorPhoto = !!(selected.images && selected.images[2]);
   const showPQ = !_isCardItem && !_postCleaned && _aSrc.pageQuality && (isGraded || hasInteriorPhoto);
   if (predictionBoxes.length > 0 || showPQ) {
@@ -8331,8 +8339,11 @@ function showDetail(id) {
     // v6.63: eBay asking prices, graded listings only, beneath FMV. Uses the
     // official grade when the book is slabbed, else the predicted grade - the
     // same grade FMV is read at, so the two numbers describe the same book.
-    const _ebayQ = (_isCardItem || _postCleaned) ? null : _ebayAsksQuery(selected, _fmvGrade);
-    html += buildPredictedGradeBox(predictionBoxes.join(""), _pqHtml, _fmvMatch, !!(predictedBadge || cardPsaBadge), _ebayQ);
+    const _ebayQ = (_isCardItem || _postCleaned || _basicDetail) ? null : _ebayAsksQuery(selected, _fmvGrade);
+    const _fmvShown = _basicDetail
+      ? ((typeof window.matchFMV === "function" && window.matchFMV(selected.title, selected.issue, "9.0", selected.printing, extractYearFromIssueDate(selected.issueDate))) ? { masked: true } : null)
+      : _fmvMatch;
+    html += buildPredictedGradeBox(predictionBoxes.join(""), _pqHtml, _fmvShown, !!(predictedBadge || cardPsaBadge), _ebayQ);
   }
   // S20: "Enhanceable?: Yes/No" box hidden per request — it's an odd inclusion,
   // often inaccurate, and not essential. Left in code (commented) in case it's
@@ -10002,6 +10013,7 @@ function _exScoreBox(ctx, x, y, size, o) {
   ctx.textAlign = "left";
 
   const stars = o.stars || 0;
+  o.restoStar = false;   // purple restoration star retired; max 4 stars (Matt, 2026-12-14)
   if (stars > 0 || o.restoStar) {
     const px = Math.max(8, size * 0.11);
     const n = stars + (o.restoStar ? 1 : 0);
@@ -10743,7 +10755,7 @@ async function _exRenderSummaryInner(item) {
   const depth = (window.RoboScoreV3 && window.RoboScoreV3.depthOf) ? window.RoboScoreV3.depthOf(item) : "main";
   _exScoreBox(ctx, px0, py, boxSize, {
     grade: f.rgGrade,
-    stars: depth === "full" ? 3 : depth === "deep" ? 2 : 1,
+    stars: depth === "full" ? 4 : depth === "deep" ? 3 : depth === "basic" ? 1 : 2,
     restoStar: !!item.restorationCheckRan,
     footerText: "V" + (window.RG_EPOCH || window.RG_GRADING_VERSION || ""),   // v6.46: the grading epoch, not the build
     plus: !!(f.v3 && f.v3.ceilingHit && f.v3.upsell),
@@ -12878,6 +12890,9 @@ function isAdultItem(item) {
 // Everything that decides publishability goes through here.
 function canBePublic(item) {
   if (isAdultItem(item)) return false;
+  // Basic grades are never public (Matt, 2026-12-13). A Main re-run replaces
+  // roboGrade without the tier, which makes the book publishable again.
+  if (item && item.roboGrade && item.roboGrade.tier === "basic") return false;
   return _publicEligibleOwnership(item && item.ownership);
 }
 
@@ -13126,10 +13141,10 @@ function showCeilingUpsell(upsell) {
   var title, msg;
   if (upsell === 'deep') {
     title = 'Push it higher?';
-    msg = 'This book has hit the 9.0 ceiling for a '+star(1)+' assessment. A '+star(2)+' with 6 new images can push it to 9.5.' + (formData.deepRefundUsed ? '' : ' The '+coin+' will be refunded if neither grade goes up.');
+    msg = 'This book has hit the 9.0 ceiling for a '+star(2)+' assessment. A '+star(3)+' with 6 new images can push it to 9.5.' + (formData.deepRefundUsed ? '' : ' The '+coin+' will be refunded if neither grade goes up.');
   } else {
     title = 'Confirm a 10?';
-    msg = 'This book is near-perfect. A '+star(3)+' Full assessment with 6 new images can confirm a perfect 10.' + (formData.fullRefundUsed ? '' : ' Your '+coin+' is refunded if the grade stays at 9.5.');
+    msg = 'This book is near-perfect. A '+star(4)+' Full assessment with 6 new images can confirm a perfect 10.' + (formData.fullRefundUsed ? '' : ' Your '+coin+' is refunded if the grade stays at 9.5.');
   }
   var prev = document.getElementById('rg-upsell-overlay'); if (prev) prev.remove();
   var ov = document.createElement('div'); ov.id = 'rg-upsell-overlay';
@@ -13293,7 +13308,7 @@ function mountResults(cgc, psa) {
           : window.RGScoreV2.gradeFromScore(roboScore))
       : null;
     const _deepPassResults = !!(cgc && cgc._highGradeTier === true) || formData.deepAssessmentRan === true || formData.highGradeTier === true;
-    const _v3res = (window.RG_V3_DISPLAY && window.RoboScoreV3 && formData.type !== 'card' && roboGrade && roboGrade.frontScore != null) ? window.RoboScoreV3.forComic({ ...formData, roboGrade: roboGrade, deepAssessmentRan: _deepPassResults }) : null;
+    const _v3res = (window.RG_V3_DISPLAY !== false && window.RoboScoreV3 && formData.type !== 'card' && roboGrade && roboGrade.frontScore != null) ? window.RoboScoreV3.forComic({ ...formData, roboGrade: roboGrade, deepAssessmentRan: _deepPassResults }) : null;
     if (_v3res != null) {
       roboEl.style.fontSize = '38px';
       animateV3LadderFromTo(roboEl, (_prev && _prev.rgV3 != null ? Number(_prev.rgV3) : 0), _v3res.grade, 2000).then(() => { popResultBadge(roboEl); if (_refunded) _showAssessRefundCoin(); if (_v3res.grade === 10) applyPerfect10Gold(roboEl, '10');
@@ -13760,7 +13775,7 @@ async function assessHighGrade(opts) {
     // branch defaults to NOT-improved, because the RG default already covers
     // the safe case and two safe-defaults OR'd together would refund nothing.
     let _rgImproved;
-    if (window.RG_V3_DISPLAY && window.RoboScoreV3 && formData.type !== 'card' && initialRG && cgc._roboGrade) {
+    if (window.RG_V3_DISPLAY !== false && window.RoboScoreV3 && formData.type !== 'card' && initialRG && cgc._roboGrade) {
       // v3: refund is judged on the DISPLAYED (capped) grade, not the raw 0-100
       // score. A Deep lifts the ceiling 9.0->9.5, so a clean book improves even
       // when the raw score is unchanged; only a Deep that doesn't move the shown
@@ -15340,9 +15355,10 @@ function renderAHSummary(history) {
 // Assessment-tier stars for a stored record, by depth: main=1, deep=2, full=3.
 // Batch runs are Deep-tier (2) — each grade is essentially a Deep.
 function _histStars(depth, size, color) {
-  let tier = 1;
-  if (depth === "full") tier = 3;
-  else if (depth === "deep" || depth === "batch") tier = 2;
+  let tier = 2;   // Basic 1, Main 2, Deep 3, Full 4 (2026-12-13)
+  if (depth === "full") tier = 4;
+  else if (depth === "deep" || depth === "batch") tier = 3;
+  else if (depth === "basic") tier = 1;
   let s = ""; for (let i = 0; i < tier; i++) s += tierStarSVG(size || 11, color || "#5a7030");
   return `<span style="line-height:1;white-space:nowrap;display:inline-flex;gap:1px;align-items:center">${s}</span>`;
 }
@@ -16382,7 +16398,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.11"),
+      appVersion: (window.RG_GRADING_VERSION || "7.12"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -17367,7 +17383,7 @@ function mountCardResults(rec) {
   if (gridEl) gridEl.style.display = "none";
   const badge = (bg, txt, val, label, border, valId) => `<div style="width:64px;height:64px;${border ? `border:${border};` : ""}background:${bg};border-radius:8px;padding:4px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 2px 6px rgba(0,0,0,0.4)"><div ${valId ? `id="${valId}" ` : ""}style="font-family:'League Spartan',sans-serif;transform:scaleX(0.7);display:inline-block;font-size:24px;font-weight:800;color:${txt};line-height:1">${val}</div><div style="font-size:9px;color:${txt};opacity:0.75;margin-top:2px;letter-spacing:0.8px">${label}</div></div>`;
   let badges = "";
-  const _rgColCard = (window.RG_V3_DISPLAY && window.RoboScoreV3) ? "#b8d820" : "#aaee30";
+  const _rgColCard = (window.RG_V3_DISPLAY !== false && window.RoboScoreV3) ? "#b8d820" : "#aaee30";
   if (roboScore != null) badges += badge("#0f1a05", _rgColCard, "0", "RG", "1.5px solid #3a5010", "anim-val-robo-card");
   if (psa) badges += badge("#b91c1c", "#ffffff", psa, "PSA", "", "anim-val-psa-card");
   const html = `\n    <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:3% 5%;box-sizing:border-box;gap:10px;">\n      <div style="display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:nowrap;">${badges}</div>\n      <button id="assess-complete-btn" style="align-self:center;width:auto;min-width:180px;max-width:260px;padding:0 24px;height:44px;background:#3a9ee0;color:#fff;border:none;font-size:16px;font-weight:800;letter-spacing:2px;cursor:pointer;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,0.4);">COMPLETE</button>\n    </div>`;
@@ -17383,7 +17399,7 @@ function mountCardResults(rec) {
   const _roboElCard = document.getElementById("anim-val-robo-card");
   const _psaElCard = document.getElementById("anim-val-psa-card");
   if (_roboElCard && roboScore != null) {
-    const _cv3Scan = (window.RG_V3_DISPLAY && window.RoboScoreV3) ? window.RoboScoreV3.forCard(rec) : null;
+    const _cv3Scan = (window.RG_V3_DISPLAY !== false && window.RoboScoreV3) ? window.RoboScoreV3.forCard(rec) : null;
     if (_cv3Scan && typeof animateV3Ladder === "function") {
       _roboElCard.style.fontSize = "38px";
       animateV3LadderFromTo(_roboElCard, (_prevCard && _prevCard.rgV3 != null ? Number(_prevCard.rgV3) : 0), _cv3Scan.grade, 1800).then(() => { popResultBadge(_roboElCard); if (_cv3Scan.grade === 10) applyPerfect10Gold(_roboElCard, "10"); });
@@ -17410,6 +17426,96 @@ async function completeCardAssessment() {
   if (rec && rec.id) { _lastDetailId = rec.id; showDetail(rec.id); }
   else showList();
 }
+
+// ── BASIC OR MAIN? (the 2-photo pop-up, 2026-12-14) ─────────────────────────
+// Shown in the camera walkthrough right after the BACK cover, to anyone who has
+// never bought credits and to purchasers who are out of credits. Basic stops the
+// walkthrough there (Edit, then RUN BASIC). Main continues to Interior + Spine.
+// At 0 credits Main becomes BUY. No close button and no tap-outside: one of the
+// two is the answer. Purchasers with credits never see it. ?basictest=1 only.
+function _basicFunnelWanted() {
+  if (!_basicTester()) return false;
+  if (typeof _unlimitedOn === "function" && _unlimitedOn()) return false;
+  const credits = window._userCredits;
+  const broke = credits !== undefined && credits <= 0;
+  return !window._userHasPurchased || broke;
+}
+function showBasicChoiceModal() {
+  return new Promise(resolve => {
+    const prev = document.getElementById("basic-choice-modal"); if (prev) prev.remove();
+    const credits = window._userCredits;
+    const broke = credits !== undefined && credits <= 0;
+    const free = '<span style="font-family:\'Noto Sans Display\',system-ui,sans-serif;font-weight:900;font-size:12px;letter-spacing:1px;color:#0f1a05;background:#b8d820;border-radius:6px;padding:3px 6px">FREE</span>';
+    const tag = h => `<span style="position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex">${h}</span>`;
+    const o = document.createElement("div");
+    o.id = "basic-choice-modal";
+    // Above the camera modal.
+    o.style.cssText = "position:fixed;inset:0;z-index:100001;background:rgba(0,0,0,0.72);display:flex;align-items:center;justify-content:center;padding:20px";
+    o.innerHTML = `<div style="background:#141210;border-radius:18px;max-width:340px;width:100%;padding:24px 24px 20px;border:1.5px solid #4a7a20;text-align:center;box-shadow:0 12px 44px rgba(0,0,0,0.55)">
+      <img src="assets/Robograder_Gift.webp" alt="" style="width:112px;height:auto;margin:0 auto 12px;display:block">
+      <div style="font-size:15px;color:#e8d9b8;line-height:1.6;margin-bottom:20px">${broke
+        ? "Grade this book now with a free Basic assessment, or buy credits for a Main assessment with Interior and Spine photos."
+        : "Grade this book now with a free Basic assessment, or add Interior and Spine photos for a more accurate Main assessment."}</div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <button id="basic-choice-basic" class="rg-btn rg-btn-md" style="position:relative;background:#2a5f9e;color:#ffffff;border:1.5px solid #2a5f9e;padding:0 48px">BASIC${tag(free)}</button>
+        ${broke
+          ? `<button id="basic-choice-buy" class="rg-btn rg-btn-branded rg-btn-md" style="padding:0 48px">BUY</button>`
+          : `<button id="basic-choice-main" class="rg-btn rg-btn-branded rg-btn-md" style="position:relative;padding:0 48px">MAIN${tag(_coinSVG(1, 26))}</button>`}
+      </div>
+    </div>`;
+    document.body.appendChild(o);
+    const pick = v => { o.remove(); resolve(v); };
+    document.getElementById("basic-choice-basic").onclick = () => pick("basic");
+    const m = document.getElementById("basic-choice-main"); if (m) m.onclick = () => pick("main");
+    const b = document.getElementById("basic-choice-buy"); if (b) b.onclick = () => pick("buy");
+  });
+}
+
+// ── COST TAGS ON THE ASSESS BUTTONS (Basic funnel, 2026-12-14) ──────────────
+// FREE beside Basic and UV; a numbered coin beside every credit-charging run.
+// Tagged after any render by one observer, so every place that draws these
+// buttons gets them without touching each template. Unlimited: no coins (those
+// runs cost nothing while the timer runs). Live for everyone (the Basic button
+// itself is still behind ?basictest=1).
+const _COST_TAGS = [
+  [ "#basic-btn", "free" ],
+  [ "#restoration-check-btn", "free" ],
+  [ 'button[onclick^="runInsertAssessment"]', "free" ], [ 'button[onclick^="runCouponAssessment"]', "free" ],
+  [ 'button[onclick^="runSignatureCheck"]', "free" ],
+  [ "#assess-btn", 1 ], [ "#hg-assess-btn", 1 ], [ "#full-assess-btn", 1 ], [ "#card-deep-btn", 1 ],
+  [ "#concierge-btn", 2 ],
+  [ 'button[onclick^="submitCleanAssessment"]', 2 ],
+  [ 'button[onclick^="submitBatchAssessment"]', 3 ]
+];
+function _decorateCostTags() {
+  const unl = typeof _unlimitedOn === "function" && _unlimitedOn();
+  _COST_TAGS.forEach(([ sel, cost ]) => {
+    document.querySelectorAll(sel).forEach(btn => {
+      const want = cost === "free" ? "free" : (unl ? "" : String(cost));
+      const cur = btn.querySelector(":scope > .rg-cost-tag");
+      if ((cur ? cur.dataset.cost : "") === want) return;
+      if (cur) cur.remove();
+      if (!want) return;
+      if (getComputedStyle(btn).position === "static") btn.style.position = "relative";
+      btn.style.paddingRight = "48px"; btn.style.paddingLeft = "48px";   // keep the label centred
+      const t = document.createElement("span");
+      t.className = "rg-cost-tag";
+      t.dataset.cost = want;
+      t.style.cssText = "position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;align-items:center;pointer-events:none";
+      t.innerHTML = want === "free"
+        ? '<span style="font-family:\'Noto Sans Display\',system-ui,sans-serif;font-weight:900;font-size:12px;letter-spacing:1px;color:#0f1a05;background:#b8d820;border-radius:6px;padding:3px 6px">FREE</span>'
+        : _coinSVG(Number(want), 28, btn.disabled);
+      btn.appendChild(t);
+    });
+  });
+}
+(function () {
+  let q = false;
+  const run = () => { q = false; try { _decorateCostTags(); } catch (e) {} };
+  const start = () => new MutationObserver(() => { if (!q) { q = true; requestAnimationFrame(run); } })
+    .observe(document.body, { childList: true, subtree: true });
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
 
 // ── BASIC (free, front + back only) ─────────────────────────────────────────
 // Matt, 2026-12-14. The first grade most new users will ever see, so it gets the
@@ -18143,7 +18249,7 @@ function renderForm() {
       return img ? `<div class="drag-slot" style="height:auto;position:relative;overflow:visible" onclick="tapSlot(${i},'signature')">\n                      <img src="${img}" style="display:block;width:100%;height:auto;border-radius:inherit">\n                      <button class="slot-edit" onclick="event.stopPropagation();openCropper('signature',${i})" aria-label="Crop photo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M7 1 V17 H23"/><path d="M1 7 H17 V23"/></svg></button>\n                      <button class="slot-x" onclick="event.stopPropagation();removeSignatureImg(${i})">×</button>\n                     </div>` : `<div class="drag-slot" style="padding:0;background:#1a1a1a;aspect-ratio:2/1;position:relative;overflow:hidden" onclick="tapSlot(${i},'signature')">\n                      ${sigGhosts[i] ? `<img src="${sigGhosts[i]}" alt="" loading="lazy" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.7;pointer-events:none">` : ""}\n                      <div style="position:absolute;inset:0;pointer-events:none"><span style="position:absolute;top:8px;left:10px;background:rgba(255,255,255,0.82);color:#1a1a1a;padding:3px 8px;border-radius:4px;text-align:left"><span style="display:block;font-size:11px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase">SIGNATURE ${i + 1}</span><span style="display:block;font-size:9px;font-weight:600;opacity:0.7;margin-top:1px">Tap to add</span></span></div>\n                     </div>`;
     }).join("")}\n            </div>\n            <input id="signature-photo-input" type="file" accept="image/*" multiple onchange="handleSignatureImages(event)" style="display:none">\n          </div>\n        `;
   })()}\n      ${(() => {
-    if (_isCardForm || !formData.roboGrade || !formData.title || !formData.issue || typeof window.matchInsert !== "function") return "";
+    if (_isCardForm || !formData.roboGrade || isBasicItem(formData) || !formData.title || !formData.issue || typeof window.matchInsert !== "function") return "";
     const _im = window.matchInsert(formData.title, formData.issue);
     if (_im) {
       return _renderExtraPhotoSection({ anchor: "insert-section", title: "MARK JEWELERS INSERT", blurb: "Some copies of this issue carried a Mark Jewelers or other insert card (a rare variant that adds value). If your copy has an insert bound in the centerfold, add these two optional photos to verify.", accent: "#c8962a", inputId: "insert-photo-input", tapFn: "tapInsertSlot", removeFn: "removeInsertImg", onchange: "handleInsertImages(event)", defs: insertSlotDefs(), imgs: formData.insertImages || [ null, null ], runFn: "runInsertAssessment", runLabel: "RUN INSERT CHECK", finding: formData.insertFinding, foundLabel: "INSERT" });
@@ -18157,7 +18263,7 @@ function renderForm() {
     return _renderExtraPhotoSection({ anchor: "insert-section", title: "POSSIBLE MARK JEWELERS INSERT", blurb: "Some copies of this issue carried a Mark Jewelers or other insert card (a rare variant that adds value). If your copy has an insert bound in the centerfold, add these two optional photos to verify.", accent: "#8a7a4a", inputId: "insert-photo-input", tapFn: "tapInsertSlot", removeFn: "removeInsertImg", onchange: "handleInsertImages(event)", defs: insertSlotDefs(), imgs: formData.insertImages || [ null, null ], runFn: "runInsertAssessment", runLabel: "RUN INSERT CHECK", finding: formData.insertFinding, foundLabel: "INSERT" });
   })()}
       ${(() => {
-    if (_isCardForm || !formData.roboGrade || !formData.title || !formData.issue || typeof window.matchCoupon !== "function") return "";
+    if (_isCardForm || !formData.roboGrade || isBasicItem(formData) || !formData.title || !formData.issue || typeof window.matchCoupon !== "function") return "";
     const _cm = window.matchCoupon(formData.title, formData.issue);
     if (!_cm) return "";
     return _renderExtraPhotoSection({ anchor: "coupon-section", title: "COUPON / PIN-UP PAGE", blurb: "This issue is known for a coupon, stamp, or pin-up page that is often cut out. Add these two optional photos to show whether it is present.", accent: "#3a9a5a", inputId: "coupon-photo-input", tapFn: "tapCouponSlot", removeFn: "removeCouponImg", onchange: "handleCouponImages(event)", defs: couponSlotDefs(_cm), imgs: formData.couponImages || [ null, null ], runFn: "runCouponAssessment", runLabel: "RUN COUPON CHECK", finding: formData.couponFinding, foundLabel: "COUPON" });
@@ -20079,9 +20185,12 @@ function _renderExtraPhotoSection(cfg) {
     const head = f.present === false ? "NOT PRESENT / REMOVED" : (f.sameBook === false ? "PRESENT — BOOK UNCONFIRMED" : "PRESENT & CONFIRMED");
     footer += `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#141210;border:1px solid ${col}"><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:${col};margin-bottom:4px">${esc(cfg.foundLabel || "RESULT")}: ${head}</div><div style="font-size:12px;color:#cfc3a8;line-height:1.4">${esc(f.note || "")}</div></div>`;
   }
-  if (bothFilled && cfg.runFn) {
+  // 2026-12-14 (Matt): the button is always there, greyed until both photos are
+  // in, so the user can see what adding them unlocks. FREE is a tag, not text.
+  if (cfg.runFn) {
     const busy = !!window._extraAssessing;
-    footer += `<div style="display:flex;justify-content:center;margin-top:10px"><button class="rg-btn rg-btn-assess rg-btn-bronze${busy ? " assessing" : ""}" style="min-height:44px" ${busy ? "disabled" : ""} onclick="${cfg.runFn}()">${busy ? "CHECKING…" : (f ? ("RE-RUN " + cfg.runLabel) : (cfg.runLabel + " — FREE"))}</button></div>`;
+    const off = busy || !bothFilled;
+    footer += `<div style="display:flex;justify-content:center;margin-top:10px"><button class="rg-btn rg-btn-assess rg-btn-bronze${busy ? " assessing" : ""}" style="min-height:44px" ${off ? "disabled" : ""} onclick="${cfg.runFn}()">${busy ? "CHECKING…" : (f ? ("RE-RUN " + cfg.runLabel) : cfg.runLabel)}</button></div>`;
   }
   return `<div${cfg.anchor ? ` id="${cfg.anchor}"` : ""} style="margin-top:14px;padding-top:14px;border-top:1px dashed ${cfg.accent}"><div style="font-size:11px;color:${cfg.accent};font-weight:700;letter-spacing:2px;margin-bottom:4px">${cfg.title}</div><div style="font-size:11px;color:#9a9a8a;margin-bottom:10px;line-height:1.5">${cfg.blurb}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start">${slots}</div>${footer}<input id="${cfg.inputId}" type="file" accept="image/*" onchange="${cfg.onchange}" style="display:none"></div>`;
 }
@@ -21821,6 +21930,18 @@ async function cameraCapture() {
     }
     if (!_cameraState) return;
   }
+  // Basic funnel: after the back cover, ask Basic or Main (see showBasicChoiceModal).
+  let _afterFinish = null;
+  if (_cameraState.mode === "walkthrough" && _cameraState.kind === "main" && _cameraState.current === 1
+      && !_cameraState.isCard && !_conciergeCapture && !_cleanCapture && _cameraState.queue.length > 0
+      && _basicFunnelWanted()) {
+    const _choice = await showBasicChoiceModal();
+    if (!_cameraState) return;
+    if (_choice === "basic" || _choice === "buy") {
+      _cameraState.queue = [];
+      if (_choice === "buy") _afterFinish = () => { try { showBuyCredits(); } catch (e) { console.warn("[basic] buy screen failed", e); } };
+    }
+  }
   if (captureBtn) captureBtn.disabled = false;
   console.log("[camera] advance check: mode=", _cameraState?.mode, "queueLen=", _cameraState?.queue?.length, "kind=", _cameraState?.kind);
   if (_cameraState.mode === "walkthrough" && _cameraState.queue.length > 0) {
@@ -21831,7 +21952,7 @@ async function cameraCapture() {
     // Deep's interior covers continue in this same session — see _cameraChainNext.
   } else {
     console.log("[camera] finishing — mode:", _cameraState?.mode, "queueEmpty:", !_cameraState?.queue?.length);
-    cameraFinish();
+    if (_afterFinish) cameraFinish().then(_afterFinish); else cameraFinish();
   }
 }
 

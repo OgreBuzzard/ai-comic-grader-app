@@ -37,7 +37,7 @@
      canonical copy in index.html; if you edit the ladder/CONFIG there, update here too. -->
 <script>
   window.RG_V2_DISPLAY = true;
-  window.RG_GRADING_VERSION = "7.07";
+  window.RG_GRADING_VERSION = "7.12";
   window.RG_EPOCH = "7.08";   // v6.46: see lib/version.js
   window.RGScoreV2 = (function () {
     const LADDER = ["0","0+","1-","1","1+","2-","2","2+","3-","3","3+","4-","4","4+","5-","5","5+","6-","6","6+","7-","7","7+","8-","8","8+","9-","9","9+","10-","10"];
@@ -254,7 +254,7 @@
     return s ? '<span style="display:inline-flex;gap:1px;align-items:center;line-height:1">' + s + '</span>' : "";
   }
   function scoreBox(o) {
-    o = o || {};
+    o = o || {}; o.restoStar = false;   // purple restoration star retired; max 4 stars (Matt, 2026-12-14)
     var size = o.size || 104;
     var numColor = o.numColor || "#b8d820";
     var starColor = o.starColor || numColor;
@@ -744,7 +744,7 @@
         ? window.RGScoreV2.fromSubscores({ front: rg.frontScore, back: rg.backScore, spine: rg.spineScore, interior: rg.interiorScore }, 'comic').grade
         : (rg.score != null ? window.RGScoreV2.gradeFromScore(rg.score) : null))
     : null;
-  const _v3g = (window.RG_V3_DISPLAY && window.RoboScoreV3 && !isCard) ? (function(){ const r = window.RoboScoreV3.forComic(data); return r ? window.RoboScoreV3.formatGrade(r.grade) : null; })() : null;
+  const _v3g = (window.RG_V3_DISPLAY !== false && window.RoboScoreV3 && !isCard) ? (function(){ const r = window.RoboScoreV3.forComic(data); return r ? window.RoboScoreV3.formatGrade(r.grade) : null; })() : null;
   const score = _v3g != null ? _v3g : (_v2g != null ? _v2g : (rg.score != null ? Math.round(rg.score) : '—'));
 
   document.title = `Robograde ${score} — ${data.title || ''} #${data.issue || ''}`;

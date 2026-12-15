@@ -235,8 +235,8 @@ export default async function handler(req, res) {
         highGradeAssessed,
         // S20 tier for the 1/2/3-star list badge. Heuristic: Full = 8-slot
         // interior images present; Deep = high-grade/corner-macro pass; else Main.
-        tier: (Array.isArray(raw.interiorImages) && raw.interiorImages.length) ? 3
-              : ((highGradeAssessed || flat.highGradeTier === true) ? 2 : 1),
+        tier: (Array.isArray(raw.interiorImages) && raw.interiorImages.length) ? 4
+              : ((highGradeAssessed || flat.highGradeTier === true) ? 3 : ((raw.roboGrade && raw.roboGrade.tier === 'basic') ? 1 : 2)),
         thumbUrl,
         inlineThumb,
         // S20: FMV range at the graded/predicted grade (official CGC if present,
@@ -258,7 +258,7 @@ export default async function handler(req, res) {
         _ref: d.ref, title: flat.title || '(untitled)', issue: flat.issue || '', roboGradeId: flat.roboGradeId || '',
         roboGradeDate: flat.roboGradeDate || null, assessmentTimingKeys: Array.isArray(flat.assessmentTimingKeys) ? flat.assessmentTimingKeys : [],
         assessedCGCGrade: flat.assessedCGCGrade ?? null, transferCode: userCodes[uid] || '',
-        tier: (Array.isArray(raw.interiorImages) && raw.interiorImages.length) ? 3 : ((hg || flat.highGradeTier === true) ? 2 : 1),
+        tier: (Array.isArray(raw.interiorImages) && raw.interiorImages.length) ? 4 : ((hg || flat.highGradeTier === true) ? 3 : ((raw.roboGrade && raw.roboGrade.tier === 'basic') ? 1 : 2)),
       };
     });
 
