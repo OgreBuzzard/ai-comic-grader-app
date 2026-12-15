@@ -37,8 +37,8 @@
      canonical copy in index.html; if you edit the ladder/CONFIG there, update here too. -->
 <script>
   window.RG_V2_DISPLAY = true;
-  window.RG_GRADING_VERSION = "7.13";
-  window.RG_EPOCH = "7.13";   // v6.46: see lib/version.js
+  window.RG_GRADING_VERSION = "7.15";
+  window.RG_EPOCH = "7.15";   // v6.46: see lib/version.js
   window.RGScoreV2 = (function () {
     const LADDER = ["0","0+","1-","1","1+","2-","2","2+","3-","3","3+","4-","4","4+","5-","5","5+","6-","6","6+","7-","7","7+","8-","8","8+","9-","9","9+","10-","10"];
     const CONFIG = {
@@ -93,7 +93,7 @@
     return base;
   }
 
-  var DEPTH_CAP = { main: 9.0, deep: 9.5, full: 10.0 };
+  var DEPTH_CAP = { basic: 9.0, main: 9.0, deep: 9.5, full: 10.0 };
 
   // S22: a true 10 is reserved for a genuinely flawless book. A comic needs NO
   // listed defects, White pages (full 1/1 interior), and v1 faces >= these
@@ -176,7 +176,9 @@
       front: clamp((input.front50 || 0) / 10, 0, 5),
       back: clamp((input.back20 || 0) / 10, 0, 2),
       spine: clamp((input.spine20 || 0) / 10, 0, 2),
-      interior: interiorTier(input.pageQuality, !!input.interiorDefect)
+      // Basic has no interior photo: interior scores 0, so Basic tops out at 9.0.
+      // A removed coupon/stamp/pin-up (Coupon Check) costs 0.5 Interior, never below 0 (Matt, 2026-12-15).
+      interior: depth === "basic" ? 0 : Math.max(0, interiorTier(input.pageQuality, !!input.interiorDefect) - (input.couponRemoved ? 0.5 : 0))
     };
     // S22: round EACH subscore to the nearest 0.5, THEN sum for the grade (was
     // sum-then-round-once + decompose, which shaved legit subscores down — e.g. a
@@ -219,9 +221,12 @@
       ? shaveToCap(rounded, cap, input.defectFaces)
       : { front: rounded.front, back: rounded.back, spine: rounded.spine, interior: rounded.interior };
     var ceilingHit = uncapped > cap + 1e-9;
+    // Basic: a 9.0 is as high as two photos can go, so it shows the (+).
+    if (depth === "basic" && grade >= 9.0) ceilingHit = true;
 
     var upsell = null;
-    if (depth === "main" && ceilingHit) upsell = "deep";
+    if (depth === "basic" && ceilingHit) upsell = "main";
+    else if (depth === "main" && ceilingHit) upsell = "deep";
     else if (depth === "deep" && ceilingHit && !slabbed) upsell = "full";
 
     return {
@@ -360,6 +365,7 @@
   var INT_FLAW = /(tear|split|tape|stain|spill|water|damp|mold|mildew|chip|piece|missing|detach|loose page|writing|ink stain|stamp|marker|crayon|glue|residue|hole|punch|clip|rust stain|brittle|crack)/i;
 
   function depthOf(comic) {
+    if (comic && comic.roboGrade && comic.roboGrade.tier === "basic") return "basic";
     if (comic && comic.fullAssessmentRan === true) return "full";
     if (comic && (comic.highGradeTier === true || comic.highGradeAssessed === true ||
                   comic._highGradeTier === true || comic.deepAssessmentRan === true)) return "deep";
@@ -391,6 +397,7 @@
       front50: rg.frontScore, back20: rg.backScore, spine20: rg.spineScore,
       pageQuality: rg.pageQuality || comic.pageQuality,
       interiorDefect: interiorDefect,
+      couponRemoved: comic.couponQualified === true,
       defectFaces: defectFaces,
       hasDefects: defects.length > 0,
       depth: depth,
@@ -585,6 +592,9 @@
   }
   .integrity-unverified {
     background: #f4e8cc; color: #8a6a18; border: 1px solid #c8b880;
+  }
+  .integrity-signature {
+    background: #e4ddf2; color: #4a3a78; border: 1px solid #b8a8dc;
   }
 
   /* Footer disclaimer — sole disclaimer surface (we removed the duplicate
@@ -850,7 +860,8 @@
     }
     return '';
   };
-  const integrityPillHTML = buildIntegrityPill(data.verificationState);
+  const integrityPillHTML = buildIntegrityPill(data.verificationState)
+    + (data.signatureIdentified ? '<div class="integrity-pill integrity-signature"><span>Signature Identified</span></div>' : '');
 
   // Photo gallery — mirrors detail view's layout.
   // Index 0=front, 1=back, 2=page-quality interior, 3=spine.

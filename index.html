@@ -250,7 +250,8 @@
       back: clamp((input.back20 || 0) / 10, 0, 2),
       spine: clamp((input.spine20 || 0) / 10, 0, 2),
       // Basic has no interior photo: interior scores 0, so Basic tops out at 9.0.
-      interior: depth === "basic" ? 0 : interiorTier(input.pageQuality, !!input.interiorDefect)
+      // A removed coupon/stamp/pin-up (Coupon Check) costs 0.5 Interior, never below 0 (Matt, 2026-12-15).
+      interior: depth === "basic" ? 0 : Math.max(0, interiorTier(input.pageQuality, !!input.interiorDefect) - (input.couponRemoved ? 0.5 : 0))
     };
     // S22: round EACH subscore to the nearest 0.5, THEN sum for the grade (was
     // sum-then-round-once + decompose, which shaved legit subscores down — e.g. a
@@ -524,6 +525,7 @@
       front50: rg.frontScore, back20: rg.backScore, spine20: rg.spineScore,
       pageQuality: rg.pageQuality || comic.pageQuality,
       interiorDefect: interiorDefect,
+      couponRemoved: comic.couponQualified === true,
       defectFaces: defectFaces,
       hasDefects: defects.length > 0,
       depth: depth,
@@ -1336,6 +1338,7 @@ onAuthStateChanged(auth, async user => {
        informational, not an error. */
     .integrity-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.2px; user-select: none; }
     .integrity-verified { background: rgba(40, 80, 50, 0.85); color: #b8e6c0; border: 1px solid rgba(120, 180, 130, 0.4); }
+    .integrity-signature { background: rgba(60, 45, 100, 0.85); color: #d8cff2; border: 1px solid rgba(160, 143, 212, 0.45); }
     .integrity-unverified { background: rgba(70, 55, 30, 0.85); color: #e8d4a8; border: 1px solid rgba(160, 130, 80, 0.4); }
     .integrity-icon { font-size: 12px; line-height: 1; }
     .detail-cover { width: 100%; min-height: 200px; object-fit: cover; border-radius: 4px; cursor: zoom-in; border: 1px solid #ddd8d0; background: #f0ece6; display: block; }
@@ -2596,18 +2599,18 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.13";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.15";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
       // on a label is a claim about what graded the book, not about which CSS
       // fix was live that day. See lib/version.js and HOW_WE_WORK section 10a.
-      window.RG_EPOCH = window.RG_EPOCH || "7.13";
+      window.RG_EPOCH = window.RG_EPOCH || "7.15";
       (function(){
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.13");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.15");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -5468,6 +5471,14 @@ function getVerificationState(item) {
   return all.every(m => m.source === "camera") ? "verified" : "unverified";
 }
 
+// 2026-12-15 (Matt): "Signature Identified", shown only when a Signature Check
+// confirmed an added signature. Never the count or the signer.
+function buildSignaturePill(item) {
+  if (!item || isBasicItem(item)) return "";
+  const f = item.signatureFinding;
+  return (f && f.present === true) ? `<div class="integrity-pill integrity-signature"><span class="integrity-text">Signature Identified</span></div>` : "";
+}
+
 function buildIntegrityPill(item, forPublic = false) {
   const state = getVerificationState(item);
   if (state === "verified") {
@@ -8059,10 +8070,10 @@ function showDetail(id) {
   if (!_postCleaned && selected.images?.length > 0) {
     const imgs = selected.images;
     const imgAttrs = `loading="eager" decoding="async" onload="window.forceImgReflow(this)"`;
-    const integrityHtml = buildIntegrityPill(selected, false);
+    const integrityHtml = buildIntegrityPill(selected, false) + buildSignaturePill(selected);
     html += `<div style="display:flex;flex-direction:column;gap:6px;margin-top:16px">`;
     if (integrityHtml) {
-      html += `<div style="display:flex;justify-content:flex-end;margin-bottom:2px">${integrityHtml}</div>`;
+      html += `<div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-bottom:2px">${integrityHtml}</div>`;
     }
     if (selected.type === "card") {
       // Card images with slot labels (match Public view); macros square + side-by-side.
@@ -16408,7 +16419,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.13"),
+      appVersion: (window.RG_GRADING_VERSION || "7.15"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -17466,7 +17477,8 @@ function showBasicChoiceModal() {
     const prev = document.getElementById("basic-choice-modal"); if (prev) prev.remove();
     const credits = window._userCredits;
     const broke = credits !== undefined && credits <= 0;
-    const free = '<span style="font-family:\'Noto Sans Display\',system-ui,sans-serif;font-weight:900;font-size:12px;letter-spacing:1px;color:#0f1a05;background:#b8d820;border-radius:6px;padding:3px 6px">FREE</span>';
+    // FREE and the coin are modifiers under the label: smaller and lighter, no box.
+    const free = '<span style="height:22px;display:flex;align-items:center;font-size:11px;font-weight:600;letter-spacing:1px;opacity:0.8">(FREE)</span>';   // 22px = the coin's height, so BASIC and MAIN sit level
     const o = document.createElement("div");
     o.id = "basic-choice-modal";
     // Above the camera modal.
@@ -17476,11 +17488,11 @@ function showBasicChoiceModal() {
       <div style="font-size:15px;color:#e8d9b8;line-height:1.6;margin-bottom:20px">${broke
         ? "Grade this book now with a free Basic assessment, or buy credits for a Main assessment with Interior and Spine photos."
         : "Grade this book now with a free Basic assessment, or add Interior and Spine photos for a more accurate Main assessment."}</div>
-      <div style="display:flex;gap:10px">
-        <button id="basic-choice-basic" class="rg-btn rg-btn-md" style="flex:1;height:auto;min-height:76px;flex-direction:column;gap:7px;padding:10px 6px;background:#2a5f9e;color:#ffffff;border:1.5px solid #2a5f9e">BASIC${free}</button>
+      <div style="display:flex;gap:12px;justify-content:center">
+        <button id="basic-choice-basic" class="rg-btn rg-btn-md" style="min-width:112px;flex-direction:column;gap:5px;padding:10px 22px;border-radius:16px;background:#2a5f9e;color:#ffffff;border:1.5px solid #2a5f9e">BASIC${free}</button>
         ${broke
-          ? `<button id="basic-choice-buy" class="rg-btn rg-btn-branded rg-btn-md" style="flex:1;height:auto;min-height:76px;padding:10px 6px">BUY</button>`
-          : `<button id="basic-choice-main" class="rg-btn rg-btn-branded rg-btn-md" style="flex:1;height:auto;min-height:76px;flex-direction:column;gap:5px;padding:10px 6px">MAIN${_coinSVG(1, 26)}</button>`}
+          ? `<button id="basic-choice-buy" class="rg-btn rg-btn-branded rg-btn-md" style="min-width:112px;padding:10px 22px;border-radius:16px;color:#ffffff">BUY</button>`
+          : `<button id="basic-choice-main" class="rg-btn rg-btn-branded rg-btn-md" style="min-width:112px;flex-direction:column;gap:5px;padding:10px 22px;border-radius:16px;color:#ffffff">MAIN${_coinSVG(1, 22)}</button>`}
       </div>
     </div>`;
     document.body.appendChild(o);
@@ -20330,20 +20342,14 @@ async function _runExtraAssessment(kind) {
       const piece = dataR.piece || "coupon / pin-up";
       const bookNote = dataR.sameBook === false ? " (image 2 did not confirm the same book)" : "";
       _upsertConditionNote("Coupon/pin-up check:", "Coupon/pin-up check: " + piece + " " + (dataR.present ? "present/intact" : "appears cut out or removed") + bookNote + (dataR.note ? " — " + dataR.note : ""));
-      // S21: a removed coupon/stamp/pin-up drops the Interior sub-score severely
-      // and flags the book CGC "Qualified" (green predicted badge). Restored if a
-      // later re-run finds it present.
+      // A removed coupon/stamp/pin-up flags the book CGC "Qualified" (green
+      // predicted badge) and costs 0.5 Interior in the v3 grade - the engine
+      // reads couponQualified (lib/roboscore_v3.js). A later run that finds it
+      // present clears both. (The S21 v1 interiorScore clamp here was a no-op:
+      // v1 Interior already maxes at 10, and v3 never read it.)
       const rg = formData.roboGrade;
-      if (dataR.present === false) {
-        if (rg && typeof rg.interiorScore === "number") {
-          if (rg._interiorPreCoupon == null) rg._interiorPreCoupon = rg.interiorScore;
-          rg.interiorScore = Math.min(rg.interiorScore, 10);
-        }
-        formData.couponQualified = true;
-      } else {
-        if (rg && rg._interiorPreCoupon != null) { rg.interiorScore = rg._interiorPreCoupon; delete rg._interiorPreCoupon; }
-        formData.couponQualified = false;
-      }
+      if (rg && rg._interiorPreCoupon != null) { rg.interiorScore = rg._interiorPreCoupon; delete rg._interiorPreCoupon; }
+      formData.couponQualified = dataR.present === false;
     }
   } catch (e) {
     alert("Assessment failed: " + (e && e.message ? e.message : e));

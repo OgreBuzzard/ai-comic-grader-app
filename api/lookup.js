@@ -261,6 +261,11 @@ export default async function handler(req, res) {
       // captured in-app; 'unverified' = at least one was uploaded; 'empty' =
       // no images. public.html renders the corresponding pill.
       verificationState,
+      // 2026-12-15: the v3 engine reads couponQualified (removed coupon costs 0.5
+      // Interior), so the public grade needs it to match the owner's. The
+      // signature pill shows only that a Signature Check confirmed one.
+      couponQualified: comic.couponQualified === true,
+      signatureIdentified: !!(comic.signatureFinding && comic.signatureFinding.present === true),
     };
 
     return res.status(200).json(publicRecord);

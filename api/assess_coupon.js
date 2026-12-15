@@ -15,6 +15,7 @@
 // penalty) is intentionally left to the Deep/Full refinement pass.
 // =============================================================================
 import { anthropicWithRetry } from '../lib/anthropic_retry.js';
+import { verifyUidFromAuthHeader } from '../lib/batch_common.js';
 import { PRIMARY_MODEL } from '../lib/model.js';
 import { couponEntry } from '../lib/coupon_list.js';
 
@@ -47,6 +48,10 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return res.status(500).json({ error: 'API key not configured' });
+  // 2026-12-15: signed-in users only. It was open to anyone who found the URL,
+  // and every call is a paid model call.
+  const uid = await verifyUidFromAuthHeader(req);
+  if (!uid) return res.status(401).json({ error: 'auth required' });
 
   const { images = [], frontCover = null, title = '', issueNumber = '', entry = null } = req.body || {};
   const imgBlocks = (images || []).map(toImageBlock).filter(Boolean);
