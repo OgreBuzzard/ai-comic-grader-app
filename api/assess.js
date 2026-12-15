@@ -1266,7 +1266,7 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
           ] : imageBlocks),
           { type: 'text', text: highGrade
             ? 'Please perform the high-grade assessment. Apply the floor rule: the final RG and CGC grades must be at or above the initial values unless a specific new defect is identified in the corner macros. Carry Back and Interior scores forward unchanged. Return the JSON grading object.'
-            : 'Please assess this comic. CRITICAL FIRST STEP: complete the STRUCTURAL DAMAGE SCAN (tape, paper loss, tears around staples and edges) BEFORE categorizing any other defects. Do not allow pattern-matching to common defects obscure structural damage. Then return the JSON grading object.' }
+            : 'Please assess this comic. ADDED SIGNATURES can be on the front cover, the back cover or the interior page: give each entry in the top-level signatures array a location, "front", "back" or "interior". CRITICAL FIRST STEP: complete the STRUCTURAL DAMAGE SCAN (tape, paper loss, tears around staples and edges) BEFORE categorizing any other defects. Do not allow pattern-matching to common defects obscure structural damage. Then return the JSON grading object.' }
         ]
       }]
     };

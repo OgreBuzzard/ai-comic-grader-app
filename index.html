@@ -2596,18 +2596,18 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.12";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.13";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
       // on a label is a claim about what graded the book, not about which CSS
       // fix was live that day. See lib/version.js and HOW_WE_WORK section 10a.
-      window.RG_EPOCH = window.RG_EPOCH || "7.08";
+      window.RG_EPOCH = window.RG_EPOCH || "7.13";
       (function(){
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.12");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.13");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -4716,7 +4716,9 @@ function canRunUvCheck(item) {
 
 function getSignatures(item) {
   if (!item) return [];
-  const sigs = item.roboGrade && Array.isArray(item.roboGrade.signatures) ? item.roboGrade.signatures : Array.isArray(item.signatures) ? item.signatures : [];
+  // item.signatures first: it is where Main's list lands and where Deep adds to it.
+  const sigs = (Array.isArray(item.signatures) && item.signatures.length) ? item.signatures
+    : (item.roboGrade && Array.isArray(item.roboGrade.signatures)) ? item.roboGrade.signatures : [];
   return sigs.filter(s => s && typeof s === "object");
 }
 
@@ -5326,7 +5328,7 @@ async function migrateComicsToItems() {
   }
 }
 
-const COMIC_DATA_FIELDS = [ "title", "issue", "issueDate", "publisher", "printing", "addedLabelNotes", "grade", "pageQuality", "cgcGrade", "cgcCert", "cgcNotes", "psaGrade", "psaCert", "psaNotes", "assessedCGCGrade", "assessedPSAGrade", "predictedGrade", "gradeAtCeiling", "keyInfo", "graderNotes", "aiGraderNotes", "aiAssessment", "roboGrade", "highGradeTier", "highGradeUnlocked", "highGradeReason", "restorationCheckTier", "restorationReport", "restorationFlag", "restorationHighConfidence", "restorationCheckRan", "uvCheckRuns", "enhance", "slabbingDate", "assessmentHistory", "fullAssessmentRan", "fullUnlockReason", "deepAssessmentRan", "binding", "bindingBasis", "fullAssessmentNotes", "fullInteriorComplete", "fullTrimmingSuspected", "referenceImageUrl", "referenceVolume", "referenceYear", "referenceComparison", "referenceBackImageUrl", "refDebug", "deepUnlocked", "fullUnlocked", "restorationUnlocked", "deepRefundUsed", "deepRefundAt", "fullRefundUsed", "insertImages", "couponImages", "userDefectImages", "insertMeta", "couponMeta", "insertFinding", "couponFinding", "couponQualified", "inPrintQueue", "signatures", "gradeRevisionReason", "photograderPreFull", "format", "adultContent", "cleanUnlocked", "cleanAssessmentRan", "cleanRuns", "cleanBeforeImages", "cleanBeforeMeta", "cleanBeforeResult", "cleanAfterImages", "cleanAfterMeta", "cleanAfterResult", "cleanComparison", "conciergeGate", "batchNote" ];
+const COMIC_DATA_FIELDS = [ "title", "issue", "issueDate", "publisher", "printing", "addedLabelNotes", "grade", "pageQuality", "cgcGrade", "cgcCert", "cgcNotes", "psaGrade", "psaCert", "psaNotes", "assessedCGCGrade", "assessedPSAGrade", "predictedGrade", "gradeAtCeiling", "keyInfo", "graderNotes", "aiGraderNotes", "aiAssessment", "roboGrade", "highGradeTier", "highGradeUnlocked", "highGradeReason", "restorationCheckTier", "restorationReport", "restorationFlag", "restorationHighConfidence", "restorationCheckRan", "uvCheckRuns", "enhance", "slabbingDate", "assessmentHistory", "fullAssessmentRan", "fullUnlockReason", "deepAssessmentRan", "binding", "bindingBasis", "fullAssessmentNotes", "fullInteriorComplete", "fullTrimmingSuspected", "referenceImageUrl", "referenceVolume", "referenceYear", "referenceComparison", "referenceBackImageUrl", "refDebug", "deepUnlocked", "fullUnlocked", "restorationUnlocked", "deepRefundUsed", "deepRefundAt", "fullRefundUsed", "insertImages", "couponImages", "userDefectImages", "insertMeta", "couponMeta", "insertFinding", "signatureFinding", "couponFinding", "couponQualified", "inPrintQueue", "signatures", "gradeRevisionReason", "photograderPreFull", "format", "adultContent", "cleanUnlocked", "cleanAssessmentRan", "cleanRuns", "cleanBeforeImages", "cleanBeforeMeta", "cleanBeforeResult", "cleanAfterImages", "cleanAfterMeta", "cleanAfterResult", "cleanComparison", "conciergeGate", "batchNote" ];
 
 const COMIC_DROP_FIELDS = [ "press", "uv", "clean" ];
 
@@ -6605,6 +6607,14 @@ async function loadUserCredits() {
       // credits (web sets everPurchased; mobile increments totalPurchased). Free
       // signup + referral credits do NOT count. Gates the Give (transfer) feature.
       window._userHasPurchased = (data.everPurchased === true) || (typeof data.totalPurchased === "number" && data.totalPurchased > 0);
+      // 2026-12-15: admin "Basic test" switch on the User page. Acts as a
+      // never-purchased account (Basic/Main pop-up) and turns on the Basic UI.
+      if (data.basicTestNoPurchase === true) {
+        window._userHasPurchased = false;
+        try { localStorage.setItem("rg_basic_tester", "1"); } catch (e) {}
+      } else if (data.basicTestNoPurchase === false) {
+        try { localStorage.removeItem("rg_basic_tester"); } catch (e) {}   // switched off in admin
+      }
       window._trainingOptIn = data.trainingOptIn !== false;
       window._printOptIn = data.printOptIn === true; // S18: persisted print-mode opt-in
       if (typeof data.transferCode === "string" && data.transferCode.length === 4) {
@@ -16398,7 +16408,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.12"),
+      appVersion: (window.RG_GRADING_VERSION || "7.13"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -16827,7 +16837,18 @@ async function _completeAssessmentInner(opts) {
     const _sigs = Array.isArray(cgc.signatures) ? cgc.signatures
       : (cgc._roboGrade && Array.isArray(cgc._roboGrade.signatures)) ? cgc._roboGrade.signatures
       : null;
-    if (_sigs) formData.signatures = _sigs.filter(x => x && typeof x === "object");
+    if (_sigs) {
+      const _new = _sigs.filter(x => x && typeof x === "object");
+      // 2026-12-14: a Deep reports only signatures it newly sees on the inside
+      // covers, so it ADDS to Main's list instead of replacing it.
+      if (cgc._highGradeTier && Array.isArray(formData.signatures)) {
+        const _key = x => String(x.location || "") + "|" + String(x.signer || "").toLowerCase();
+        const _have = new Set(formData.signatures.map(_key));
+        formData.signatures = formData.signatures.concat(_new.filter(x => !_have.has(_key(x))));
+      } else {
+        formData.signatures = _new;
+      }
+    }
   }
   if (cgc._roboGrade) {
     // v5.27: carry restoration findings forward — see mergeRestorationFlags().
@@ -17446,7 +17467,6 @@ function showBasicChoiceModal() {
     const credits = window._userCredits;
     const broke = credits !== undefined && credits <= 0;
     const free = '<span style="font-family:\'Noto Sans Display\',system-ui,sans-serif;font-weight:900;font-size:12px;letter-spacing:1px;color:#0f1a05;background:#b8d820;border-radius:6px;padding:3px 6px">FREE</span>';
-    const tag = h => `<span style="position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex">${h}</span>`;
     const o = document.createElement("div");
     o.id = "basic-choice-modal";
     // Above the camera modal.
@@ -17456,11 +17476,11 @@ function showBasicChoiceModal() {
       <div style="font-size:15px;color:#e8d9b8;line-height:1.6;margin-bottom:20px">${broke
         ? "Grade this book now with a free Basic assessment, or buy credits for a Main assessment with Interior and Spine photos."
         : "Grade this book now with a free Basic assessment, or add Interior and Spine photos for a more accurate Main assessment."}</div>
-      <div style="display:flex;flex-direction:column;gap:10px">
-        <button id="basic-choice-basic" class="rg-btn rg-btn-md" style="position:relative;background:#2a5f9e;color:#ffffff;border:1.5px solid #2a5f9e;padding:0 48px">BASIC${tag(free)}</button>
+      <div style="display:flex;gap:10px">
+        <button id="basic-choice-basic" class="rg-btn rg-btn-md" style="flex:1;height:auto;min-height:76px;flex-direction:column;gap:7px;padding:10px 6px;background:#2a5f9e;color:#ffffff;border:1.5px solid #2a5f9e">BASIC${free}</button>
         ${broke
-          ? `<button id="basic-choice-buy" class="rg-btn rg-btn-branded rg-btn-md" style="padding:0 48px">BUY</button>`
-          : `<button id="basic-choice-main" class="rg-btn rg-btn-branded rg-btn-md" style="position:relative;padding:0 48px">MAIN${tag(_coinSVG(1, 26))}</button>`}
+          ? `<button id="basic-choice-buy" class="rg-btn rg-btn-branded rg-btn-md" style="flex:1;height:auto;min-height:76px;padding:10px 6px">BUY</button>`
+          : `<button id="basic-choice-main" class="rg-btn rg-btn-branded rg-btn-md" style="flex:1;height:auto;min-height:76px;flex-direction:column;gap:5px;padding:10px 6px">MAIN${_coinSVG(1, 26)}</button>`}
       </div>
     </div>`;
     document.body.appendChild(o);
@@ -18244,23 +18264,19 @@ function renderForm() {
     const sigImgs = formData.signatureImages || [ null, null ];
     const sigGhosts = ["assets/ghosts/Signature_1.webp", "assets/ghosts/Signature_2.webp"];
     const signerLabel = formatSignerList(formData);
-    return `\n          <div id="signature-section" style="margin-top:14px;padding-top:14px;border-top:1px dashed #7a6abf">\n            <div style="font-size:11px;color:#a08fd4;font-weight:700;letter-spacing:2px;margin-bottom:4px">SIGNATURE MACROS</div>\n            <div style="font-size:11px;color:#9a8aaa;margin-bottom:10px;line-height:1.5">\n              ${`Signature${getSignatures(formData).length > 1 ? "s" : ""} detected on this book. Add close-up photos for buyer inspection — optional, two slots available.`}\n            </div>\n            <div style="display:flex;flex-direction:column;gap:8px">\n              ${[ 0, 1 ].map(i => {
+    return `\n          <div id="signature-section" style="margin-top:14px;padding-top:14px;border-top:1px dashed #7a6abf">\n            <div style="font-size:11px;color:#a08fd4;font-weight:700;letter-spacing:2px;margin-bottom:4px">SIGNATURE MACROS</div>\n            <div style="font-size:11px;color:#9a8aaa;margin-bottom:10px;line-height:1.5">\n              ${`Signature${getSignatures(formData).length > 1 ? "s" : ""} detected on this book${_sigWhere(formData)}. Add close-up photos, then run the Signature Check.`}\n            </div>\n            <div style="display:flex;flex-direction:column;gap:8px">\n              ${[ 0, 1 ].map(i => {
       const img = sigImgs[i];
-      return img ? `<div class="drag-slot" style="height:auto;position:relative;overflow:visible" onclick="tapSlot(${i},'signature')">\n                      <img src="${img}" style="display:block;width:100%;height:auto;border-radius:inherit">\n                      <button class="slot-edit" onclick="event.stopPropagation();openCropper('signature',${i})" aria-label="Crop photo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M7 1 V17 H23"/><path d="M1 7 H17 V23"/></svg></button>\n                      <button class="slot-x" onclick="event.stopPropagation();removeSignatureImg(${i})">×</button>\n                     </div>` : `<div class="drag-slot" style="padding:0;background:#1a1a1a;aspect-ratio:2/1;position:relative;overflow:hidden" onclick="tapSlot(${i},'signature')">\n                      ${sigGhosts[i] ? `<img src="${sigGhosts[i]}" alt="" loading="lazy" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.7;pointer-events:none">` : ""}\n                      <div style="position:absolute;inset:0;pointer-events:none"><span style="position:absolute;top:8px;left:10px;background:rgba(255,255,255,0.82);color:#1a1a1a;padding:3px 8px;border-radius:4px;text-align:left"><span style="display:block;font-size:11px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase">SIGNATURE ${i + 1}</span><span style="display:block;font-size:9px;font-weight:600;opacity:0.7;margin-top:1px">Tap to add</span></span></div>\n                     </div>`;
-    }).join("")}\n            </div>\n            <input id="signature-photo-input" type="file" accept="image/*" multiple onchange="handleSignatureImages(event)" style="display:none">\n          </div>\n        `;
+      return img ? `<div class="drag-slot" style="height:auto;position:relative;overflow:visible" onclick="tapSlot(${i},'signature')">\n                      <img src="${img}" style="display:block;width:100%;height:auto;border-radius:inherit">\n                      <button class="slot-edit" onclick="event.stopPropagation();openCropper('signature',${i})" aria-label="Crop photo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M7 1 V17 H23"/><path d="M1 7 H17 V23"/></svg></button>\n                      <button class="slot-x" onclick="event.stopPropagation();removeSignatureImg(${i})">×</button>\n                     </div>` : `<div class="drag-slot" style="padding:0;background:#1a1a1a;aspect-ratio:2/1;position:relative;overflow:hidden" onclick="tapSlot(${i},'signature')">\n                      ${sigGhosts[i] ? `<img src="${sigGhosts[i]}" alt="" loading="lazy" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.7;pointer-events:none">` : ""}\n                      <div style="position:absolute;inset:0;pointer-events:none"><span style="position:absolute;top:8px;left:10px;background:rgba(255,255,255,0.82);color:#1a1a1a;padding:3px 8px;border-radius:4px;text-align:left"><span style="display:block;font-size:11px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase">SIGNATURE ${i + 1}${_sigLocLabel(getSignatures(formData)[i]) ? " · " + _sigLocLabel(getSignatures(formData)[i]) : ""}</span><span style="display:block;font-size:9px;font-weight:600;opacity:0.7;margin-top:1px">Tap to add</span></span></div>\n                     </div>`;
+    }).join("")}\n            </div>\n            <input id="signature-photo-input" type="file" accept="image/*" multiple onchange="handleSignatureImages(event)" style="display:none">\n            ${_signatureCheckFooter()}\n          </div>\n        `;
   })()}\n      ${(() => {
     if (_isCardForm || !formData.roboGrade || isBasicItem(formData) || !formData.title || !formData.issue || typeof window.matchInsert !== "function") return "";
+    // 2026-12-14 (Matt): use the LONG list. A confirmed issue (INSERT_BOOKS) or a
+    // title in its insert years (INSERT_TITLES) both get the same section.
     const _im = window.matchInsert(formData.title, formData.issue);
-    if (_im) {
-      return _renderExtraPhotoSection({ anchor: "insert-section", title: "MARK JEWELERS INSERT", blurb: "Some copies of this issue carried a Mark Jewelers or other insert card (a rare variant that adds value). If your copy has an insert bound in the centerfold, add these two optional photos to verify.", accent: "#c8962a", inputId: "insert-photo-input", tapFn: "tapInsertSlot", removeFn: "removeInsertImg", onchange: "handleInsertImages(event)", defs: insertSlotDefs(), imgs: formData.insertImages || [ null, null ], runFn: "runInsertAssessment", runLabel: "RUN INSERT CHECK", finding: formData.insertFinding, foundLabel: "INSERT" });
-    }
-    // S22: no confirmed hit -> if the title/era is a candidate (broad index),
-    // show a softer "might have one" prompt. Reuses the same slots + check.
     const _yr = parseInt((String(formData.issueDate || "").match(/\b(19|20)\d{2}\b/) || [])[0], 10);
-    const _ic = (typeof window.matchInsertCandidate === "function") ? window.matchInsertCandidate(formData.title, _yr) : null;
-    // keep showing if it's a candidate, or the user already has insert photos/finding.
-    if (!_ic && !((formData.insertImages || []).some(Boolean) || formData.insertFinding)) return "";
-    return _renderExtraPhotoSection({ anchor: "insert-section", title: "POSSIBLE MARK JEWELERS INSERT", blurb: "Some copies of this issue carried a Mark Jewelers or other insert card (a rare variant that adds value). If your copy has an insert bound in the centerfold, add these two optional photos to verify.", accent: "#8a7a4a", inputId: "insert-photo-input", tapFn: "tapInsertSlot", removeFn: "removeInsertImg", onchange: "handleInsertImages(event)", defs: insertSlotDefs(), imgs: formData.insertImages || [ null, null ], runFn: "runInsertAssessment", runLabel: "RUN INSERT CHECK", finding: formData.insertFinding, foundLabel: "INSERT" });
+    const _ic = _im ? null : ((typeof window.matchInsertCandidate === "function") ? window.matchInsertCandidate(formData.title, _yr) : null);
+    if (!_im && !_ic && !((formData.insertImages || []).some(Boolean) || formData.insertFinding)) return "";
+    return _renderExtraPhotoSection({ anchor: "insert-section", title: "MARK JEWELERS INSERT", blurb: "Some copies of this issue carried a Mark Jewelers or other insert card (a rare variant that adds value). If your copy has an insert bound in the centerfold, add these two optional photos to verify.", accent: "#c8962a", inputId: "insert-photo-input", tapFn: "tapInsertSlot", removeFn: "removeInsertImg", onchange: "handleInsertImages(event)", defs: insertSlotDefs(), imgs: formData.insertImages || [ null, null ], runFn: "runInsertAssessment", runLabel: "RUN INSERT CHECK", finding: formData.insertFinding, foundLabel: "INSERT" });
   })()}
       ${(() => {
     if (_isCardForm || !formData.roboGrade || isBasicItem(formData) || !formData.title || !formData.issue || typeof window.matchCoupon !== "function") return "";
@@ -20206,6 +20222,70 @@ function _upsertConditionNote(marker, line) {
   const esc = marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   txt = txt.replace(new RegExp("\\n*" + esc + "[^\\n]*", "g"), "").replace(/\s+$/, "");
   formData.aiAssessment = (txt ? txt + "\n\n" : "") + line;
+}
+
+// ── SIGNATURE CHECK (2026-12-14, Matt) ─────────────────────────────────────
+// Free, no animation. Spec: shared/Notes/SIGNATURE_CHECK_SPEC.md.
+const _SIG_LOC = { front: "front cover", back: "back cover", interior: "interior page", interiorFront: "inside front cover", interiorBack: "inside back cover" };
+function _sigLocLabel(sig) { return (sig && _SIG_LOC[sig.location]) || ""; }
+function _sigWhere(item) {
+  const locs = [...new Set(getSignatures(item).map(_sigLocLabel).filter(Boolean))];
+  return locs.length ? " (" + locs.join(", ") + ")" : "";
+}
+function _signatureCheckFooter() {
+  const has = (formData.signatureImages || []).some(Boolean);
+  const f = formData.signatureFinding;
+  const busy = !!window._extraAssessing;
+  let out = "";
+  if (f) {
+    const col = f.present ? "#a08fd4" : "#d46a4a";
+    out += `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#141210;border:1px solid ${col}"><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:${col};margin-bottom:4px">${f.present ? "SIGNATURE CONFIRMED" : "NO ADDED SIGNATURE FOUND"}</div><div style="font-size:12px;color:#d8cfe8;line-height:1.5">${esc(f.note || "")}</div></div>`;
+  }
+  out += `<div style="display:flex;justify-content:center;margin-top:10px"><button class="rg-btn rg-btn-assess rg-btn-bronze${busy ? " assessing" : ""}" style="min-height:44px" ${(busy || !has) ? "disabled" : ""} onclick="runSignatureCheck()">${busy ? "CHECKING…" : (f ? "RE-RUN SIGNATURE CHECK" : "SIGNATURE CHECK")}</button></div>`;
+  return out;
+}
+async function runSignatureCheck() {
+  if (window._extraAssessing) return;
+  const close = (formData.signatureImages || []).filter(Boolean);
+  if (!close.length) { alert("Add a signature photo first."); return; }
+  window._extraAssessing = true;
+  renderForm();
+  try {
+    const prep = async u => {
+      if (typeof u === "string" && u.startsWith("http")) {
+        const r = await fetch(u); const b = await r.blob();
+        return await new Promise(res => { const fr = new FileReader; fr.onload = ev => res(ev.target.result); fr.readAsDataURL(b); });
+      }
+      return u;
+    };
+    const comp = async u => u ? ((await compressImagesSequentially([ await prep(u) ]))[0] || null) : null;
+    const closeups = [];
+    for (const im of close.slice(0, 2)) closeups.push(await comp(im));
+    // Only the pages a signature was flagged on (or front + back when unknown),
+    // to keep the call small.
+    const want = new Set(getSignatures(formData).map(x => x.location).filter(Boolean));
+    if (!want.size) { want.add("front"); want.add("back"); }
+    const imgs = formData.images || [], icv = formData.interiorCoverImages || [];
+    const src = { front: imgs[0], back: imgs[1], interior: imgs[2], interiorFront: icv[0], interiorBack: icv[1] };
+    const pages = {};
+    for (const k of want) if (src[k]) pages[k] = await comp(src[k]);
+    const token = window._currentUser ? await window._currentUser.getIdToken() : null;
+    const resp = await fetch("/api/assess_signature", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+      body: JSON.stringify({ closeups, pages, reference: formData.referenceImageUrl || null, title: formData.title || "", issueNumber: formData.issue || "",
+        issueDate: formData.issueDate || "", publisher: formData.publisher || "", flagged: getSignatures(formData) })
+    });
+    const dataR = await resp.json().catch(() => ({}));
+    if (!resp.ok || dataR.error) throw new Error(dataR.error || ("HTTP " + resp.status));
+    formData.signatureFinding = dataR;
+    _upsertConditionNote("Signature check:", "Signature check: " + (dataR.note || (dataR.present ? "added signature present" : "no added signature found")));
+  } catch (e) {
+    alert("Signature check failed: " + (e && e.message ? e.message : e));
+  } finally {
+    window._extraAssessing = false;
+    renderForm();
+  }
 }
 
 async function _runExtraAssessment(kind) {

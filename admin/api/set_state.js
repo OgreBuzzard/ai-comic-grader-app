@@ -48,6 +48,15 @@ export default async function handler(req, res) {
     }
 
     const { userId, itemId, ownership } = req.body || {};
+    // 2026-12-15: per-USER test switch. When on, the app treats this account as
+    // one that has never bought credits (so it sees the Basic/Main pop-up) and
+    // turns on the Basic test UI. Credits and purchase history are untouched.
+    if (req.body && typeof req.body.basicTestNoPurchase === 'boolean' && userId && !itemId) {
+      const uref = getFirestore().doc(`users/${userId}`);
+      if (!(await uref.get()).exists) return res.status(404).json({ error: 'User not found' });
+      await uref.update({ basicTestNoPurchase: req.body.basicTestNoPurchase });
+      return res.status(200).json({ success: true, basicTestNoPurchase: req.body.basicTestNoPurchase });
+    }
     // v6.79: clear the sticky adult flag (the app never clears it itself).
     if (req.body && req.body.clearAdult === true && userId && itemId) {
       const db0 = getFirestore();

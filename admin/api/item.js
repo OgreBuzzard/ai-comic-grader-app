@@ -346,6 +346,7 @@ export default async function handler(req, res) {
       cleanAfterImages,
       couponFinding: flat.couponFinding || '',
       insertFinding: flat.insertFinding || '',
+      signatureFinding: flat.signatureFinding || '',
       couponQualified: flat.couponQualified ?? null,
       userDefectResult: flat.userDefectResult || null,
 

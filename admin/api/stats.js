@@ -103,7 +103,7 @@ export default async function handler(req, res) {
     // of Cost / Assessment, which is about credit-charging assessments only.
     // Probes (calibration/diagnostic) are kept out of it for the same reason.
     const basicCost = _kindBucket();
-    const _uncharged = k => k === 'slabcheck' || k === 'basic' || k === 'probe';
+    const _uncharged = k => k === 'slabcheck' || k === 'basic' || k === 'probe' || k === 'signature';
     const _addKind = (bucket, ms, cents) => {
       if (Number.isNaN(ms)) return;
       if (ms >= cutoffs.day)   { bucket.day.cents += cents;   bucket.day.n++; }

@@ -790,6 +790,9 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
               // varies per pass and must stay outside the cached prefix. ──
               ...(_deepPerPass ? [{ type: 'text', text: _deepPerPass }] : []),
               ...(hasGradeRefs ? [{ type: 'text', text: 'GRADE-REFERENCE IMAGES follow — real graded comics bracketing the initial grade, each labeled with its CGC grade and condition note, in ascending grade order. Compare the book above against these examples (PHASE 4).' }, ...gradeRefBlocks] : []),
+              // 2026-12-14 (Matt): Deep is the first pass that sees the inside covers, so
+              // it is the one that can find a signature there. Not in the cached prefix.
+              ...(hasInteriorCovers ? [{ type: 'text', text: 'ADDED SIGNATURES on the inside covers: if the Interior Front or Interior Back photo shows a signature written onto THIS copy in pen or marker (not printed), return a top-level "signatures" array with one entry per signature, {"signer":"Name","location":"interiorFront"|"interiorBack"}. Give a name only when it is plainly legible; otherwise "signer":"". Return "signatures": [] if there are none. Signatures are not defects and do not change any score.' }] : []),
               { type: 'text', text: 'Perform the deep assessment. If the macros reveal new defects, the grade may go down — tag them deepAddition: true. If the corners are cleaner than expected for the initial grade, the Front sub-score may rise by 1–3 points. Compare the book against the grade-reference images and confirm or revise the predicted grade per PHASE 4. Return the JSON.' }
             ]
       }]

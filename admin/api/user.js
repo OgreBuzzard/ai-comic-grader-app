@@ -276,7 +276,8 @@ export default async function handler(req, res) {
       termsAccepted: !!u.termsAccepted,
       termsVersion: u.termsVersion || null,
       trainingOptIn: u.trainingOptIn !== false, // default true
-      transferCode: u.transferCode || null,       // the 4-char user code (a.k.a. User ID)
+      transferCode: u.transferCode || null,
+      basicTestNoPurchase: u.basicTestNoPurchase === true,   // 2026-12-15: admin test toggle       // the 4-char user code (a.k.a. User ID)
     };
 
     // ── Fetch items ──────────────────────────────────────────────────────────
