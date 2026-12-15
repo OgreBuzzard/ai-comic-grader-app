@@ -123,7 +123,7 @@ export default async function handler(req, res) {
     // from the account's PRIOR production, non-refunded purchases at this tier or
     // higher, computed BEFORE the txn (this purchase isn't written yet).
     let bonusCredits = 0, nextBonusesCache = null, lastPurchaseAt = null;
-    if (!_isUnl && TIER_CONFIG[tier] && envName === 'Production') {
+    if ((_isUnl || TIER_CONFIG[tier]) && envName === 'Production') {
       const nowMs = Date.now();
       const priorSnap = await db.collection('purchases').where('userId', '==', uid).get();
       const priorDatas = priorSnap.docs.map(d => d.data());
@@ -131,9 +131,9 @@ export default async function handler(req, res) {
         // made the Stack cheaper per credit than an unbonused Comic Wall gets the
         // Wall unlocked to parity, so moving up a tier is never a worse deal.
         // See the CROSS-TIER PARITY UNLOCK block in lib/repeat_bonus.js.
-        bonusCredits = effectiveBonusForNextPurchase(priorDatas, tier, nowMs);
+        bonusCredits = _isUnl ? 0 : effectiveBonusForNextPurchase(priorDatas, tier, nowMs);
       lastPurchaseAt = new Date(nowMs).toISOString();
-      nextBonusesCache = nextBonuses([...priorDatas, { tier, environment: envName, createdAtMs: nowMs }], nowMs);
+      nextBonusesCache = nextBonuses([...priorDatas, { tier: _isUnl ? 'unlimited' : tier, environment: envName, createdAtMs: nowMs }], nowMs);
     }
     const credits = baseCredits + bonusCredits;   // total granted
 
@@ -149,6 +149,9 @@ export default async function handler(req, res) {
       if (_isUnl) {
         // v6.79: UNLIMITED - a week of uncharged assessments, not credits.
         _unlOutcome = grantUnlimitedInTx(t, userRef, userSnap, { purchaseId: _purchaseDocId, source: _SOURCE });
+        // 2026-12-15: an Unlimited purchase raises the repeat bonus like a Short Box
+        // (lib/repeat_bonus.js chainTierOf), so refresh the Buy page's cached offers.
+        if (nextBonusesCache) t.set(userRef, { nextBonuses: nextBonusesCache, lastPurchaseAt, nextShortBoxBonus: nextBonusesCache.short_box, lastShortBoxAt: lastPurchaseAt }, { merge: true });
       } else {
       const userUpdate = {
         assessmentCredits: FieldValue.increment(credits),

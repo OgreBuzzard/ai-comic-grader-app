@@ -1338,7 +1338,7 @@ onAuthStateChanged(auth, async user => {
        informational, not an error. */
     .integrity-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.2px; user-select: none; }
     .integrity-verified { background: rgba(40, 80, 50, 0.85); color: #b8e6c0; border: 1px solid rgba(120, 180, 130, 0.4); }
-    .integrity-signature { background: rgba(60, 45, 100, 0.85); color: #d8cff2; border: 1px solid rgba(160, 143, 212, 0.45); }
+    .integrity-signature { background: rgba(92, 78, 30, 0.85); color: #f0dfa0; border: 1px solid rgba(200, 176, 96, 0.45); }   /* muted yellow (Matt, 2026-12-15) */
     .integrity-unverified { background: rgba(70, 55, 30, 0.85); color: #e8d4a8; border: 1px solid rgba(160, 130, 80, 0.4); }
     .integrity-icon { font-size: 12px; line-height: 1; }
     .detail-cover { width: 100%; min-height: 200px; object-fit: cover; border-radius: 4px; cursor: zoom-in; border: 1px solid #ddd8d0; background: #f0ece6; display: block; }
@@ -2599,7 +2599,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.15";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.18";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2610,7 +2610,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.15");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.18");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -16419,7 +16419,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.15"),
+      appVersion: (window.RG_GRADING_VERSION || "7.18"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -17478,7 +17478,7 @@ function showBasicChoiceModal() {
     const credits = window._userCredits;
     const broke = credits !== undefined && credits <= 0;
     // FREE and the coin are modifiers under the label: smaller and lighter, no box.
-    const free = '<span style="height:22px;display:flex;align-items:center;font-size:11px;font-weight:600;letter-spacing:1px;opacity:0.8">(FREE)</span>';   // 22px = the coin's height, so BASIC and MAIN sit level
+    const free = '<span style="height:20px;display:flex;align-items:center;font-size:11px;font-weight:600;letter-spacing:1px;opacity:0.8">(FREE)</span>';   // 20px = the coin's height, so BASIC and MAIN sit level
     const o = document.createElement("div");
     o.id = "basic-choice-modal";
     // Above the camera modal.
@@ -17489,10 +17489,10 @@ function showBasicChoiceModal() {
         ? "Grade this book now with a free Basic assessment, or buy credits for a Main assessment with Interior and Spine photos."
         : "Grade this book now with a free Basic assessment, or add Interior and Spine photos for a more accurate Main assessment."}</div>
       <div style="display:flex;gap:12px;justify-content:center">
-        <button id="basic-choice-basic" class="rg-btn rg-btn-md" style="min-width:112px;flex-direction:column;gap:5px;padding:10px 22px;border-radius:16px;background:#2a5f9e;color:#ffffff;border:1.5px solid #2a5f9e">BASIC${free}</button>
+        <button id="basic-choice-basic" class="rg-btn rg-btn-md" style="min-width:112px;min-height:64px;flex-direction:column;justify-content:center;gap:1px;line-height:1;padding:8px 22px;border-radius:16px;background:#2a5f9e;color:#ffffff;border:1.5px solid #2a5f9e">BASIC${free}</button>
         ${broke
-          ? `<button id="basic-choice-buy" class="rg-btn rg-btn-branded rg-btn-md" style="min-width:112px;padding:10px 22px;border-radius:16px;color:#ffffff">BUY</button>`
-          : `<button id="basic-choice-main" class="rg-btn rg-btn-branded rg-btn-md" style="min-width:112px;flex-direction:column;gap:5px;padding:10px 22px;border-radius:16px;color:#ffffff">MAIN${_coinSVG(1, 22)}</button>`}
+          ? `<button id="basic-choice-buy" class="rg-btn rg-btn-branded rg-btn-md" style="min-width:112px;min-height:64px;padding:8px 22px;border-radius:16px;color:#ffffff">BUY</button>`
+          : `<button id="basic-choice-main" class="rg-btn rg-btn-branded rg-btn-md" style="min-width:112px;min-height:64px;flex-direction:column;justify-content:center;gap:1px;line-height:1;padding:8px 22px;border-radius:16px;color:#ffffff">MAIN${_coinSVG(1, 20)}</button>`}
       </div>
     </div>`;
     document.body.appendChild(o);

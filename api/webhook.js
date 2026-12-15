@@ -149,11 +149,18 @@ export default async function handler(req, res) {
       // v6.79: UNLIMITED - grant the week, record the purchase, done.
       if (pkg === 'unlimited') {
         let outcome = null, already = false;
+        // 2026-12-15: an Unlimited purchase raises the repeat bonus like a Short Box
+        // (lib/repeat_bonus.js chainTierOf), so refresh the Buy page's cached offers.
+        const _nowMs = Date.now();
+        const _prior = (await db.collection('purchases').where('userId', '==', userId).get()).docs.map(d => d.data());
+        const _nb = nextBonuses([..._prior, { tier: 'unlimited', createdAtMs: _nowMs }], _nowMs);
+        const _lp = new Date(_nowMs).toISOString();
         await db.runTransaction(async (tx) => {
           const existing = await tx.get(purchaseRef);
           const userDoc = await tx.get(userRef);
           if (existing.exists) { already = true; return; }
           outcome = grantUnlimitedInTx(tx, userRef, userDoc, { purchaseId: session.id, source: 'stripe' });
+          tx.set(userRef, { nextBonuses: _nb, lastPurchaseAt: _lp, nextShortBoxBonus: _nb.short_box, lastShortBoxAt: _lp }, { merge: true });
           tx.set(purchaseRef, {
             userId, credits: 0, baseCredits: 0, bonusCredits: 0, tier: 'unlimited',
             unlimitedOutcome: outcome, amountCents, taxCents, sessionId: session.id,
