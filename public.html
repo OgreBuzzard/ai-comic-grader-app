@@ -37,8 +37,8 @@
      canonical copy in index.html; if you edit the ladder/CONFIG there, update here too. -->
 <script>
   window.RG_V2_DISPLAY = true;
-  window.RG_GRADING_VERSION = "7.20";
-  window.RG_EPOCH = "7.15";   // v6.46: see lib/version.js
+  window.RG_GRADING_VERSION = "7.22";
+  window.RG_EPOCH = "7.22";   // v6.46: see lib/version.js
   window.RGScoreV2 = (function () {
     const LADDER = ["0","0+","1-","1","1+","2-","2","2+","3-","3","3+","4-","4","4+","5-","5","5+","6-","6","6+","7-","7","7+","8-","8","8+","9-","9","9+","10-","10"];
     const CONFIG = {
@@ -380,7 +380,9 @@
     if (rg.frontScore == null && rg.backScore == null && rg.spineScore == null) return null;
     var defects = Array.isArray(rg.defects) ? rg.defects : [];
     var interiorDefect = defects.some(function (d) {
+      // v7.22: a blank-severity entry (distribution stamp, arrival-date writing) is a record, not damage.
       return String(d && d.category || "").toLowerCase() === "interior" &&
+             String(d && d.severity || "").trim() !== "" &&
              INT_FLAW.test(String(d && d.type || ""));
     });
     // v5.05: which exterior faces carry a real (severity-bearing) defect, so the

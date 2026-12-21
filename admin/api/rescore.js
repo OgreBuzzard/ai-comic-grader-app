@@ -47,6 +47,9 @@ function defectFingerprint(d) {
 
 function deductionFor(d) {
   const area = classifyDefectArea(d);
+  // v7.21: a blank severity (distribution stamp, arrival-date writing, page-quality note)
+  // is a record, not damage: it costs nothing when added and gives nothing back when removed.
+  if (!String(d.severity || '').trim()) return { area, amount: 0 };
   const sev = d.severity ? d.severity.charAt(0).toUpperCase() + d.severity.slice(1).toLowerCase() : 'Low';
   const deductions = SEVERITY_DEDUCTIONS[area] || SEVERITY_DEDUCTIONS['front'];
   const base = deductions[sev] || deductions['Low'] || 3;

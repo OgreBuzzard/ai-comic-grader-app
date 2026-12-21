@@ -32,7 +32,7 @@
 // =============================================================================
 import { findPrintingCheck, runPrintingCheck, applyPrintingCheck } from '../lib/printing_checks.js';
 import { ROBOGRADE_VERSION, GRADING_EPOCH } from '../lib/version.js';
-import { PRIMARY_MODEL, ratesFor, costOf } from '../lib/model.js';
+import { PRIMARY_MODEL, ratesFor, costOf, gradingModelFor } from '../lib/model.js';
 import { anthropicWithRetry } from '../lib/anthropic_retry.js';
 import { computeScoreCeilingPenalty, mergePhotograder, PHOTOGRADER_RUBRIC_CLOSEUP } from '../lib/photograder.js';
 import { enforceCgcGrade } from '../lib/grade_definitions.js';
@@ -157,6 +157,9 @@ export default async function handler(req, res) {
     // entry (<10% of books have one). Costs no lookup — Main already resolved it.
     referenceImageUrl = null
   } = req.body || {};
+  // v7.22: a calibration round may ask for another allowlisted model (lib/model.js). Before
+  // this the field was ignored and every Deep ran PRIMARY_MODEL whatever was asked.
+  const DEEP_MODEL = gradingModelFor(req.body);
 
   const isRestoration = mode === 'restoration';
 
@@ -736,7 +739,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
     const _deepPerPass = (_deepParts.length > 1) ? (_deepParts[1] || '') : '';
 
     const _antBody = {
-      model: PRIMARY_MODEL,
+      model: DEEP_MODEL,
       // S15 May 29: effort=medium via output_config + adaptive thinking
       // enabled. See assess.js for full rationale comments — same setup here.
       // Thinking helps the calibration step (defects → grade); medium scopes
@@ -1058,7 +1061,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
             phases: phaseTimings,
             version: ROBOGRADE_VERSION,
             epoch: GRADING_EPOCH,   // pool by THIS, not by version - see lib/version.js
-            model: PRIMARY_MODEL,
+            model: DEEP_MODEL,
             deepAssessment: true,
             gateResult: 'IMAGE_MISMATCH',
             imageMismatch: true,
@@ -1359,7 +1362,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
           phases: phaseTimings,
           version: ROBOGRADE_VERSION,
           epoch: GRADING_EPOCH,   // pool by THIS, not by version - see lib/version.js
-          model: PRIMARY_MODEL,
+          model: DEEP_MODEL,
           deepAssessment: true,
           // S22 — THE FIELDS THAT MAKE DEEP WARMING BUILDABLE AND CHECKABLE.
           // deepVariant: which of the three cache entries this Deep used. A
@@ -1483,7 +1486,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
             output_tokens: _outputTokens || 0,
             cache_read_input_tokens: _cacheReadInputTokens || 0,
             cache_creation_input_tokens: _cacheCreationInputTokens || 0
-          }, PRIMARY_MODEL, '1h') + (_printingCheckCost || 0),
+          }, DEEP_MODEL, '1h') + (_printingCheckCost || 0),
           ...((parsed && parsed.printingCheck) ? { printingCheck: parsed.printingCheck, printingCheckCostUsd: _printingCheckCost, printingCheckMs: _printingCheckMs } : {}),
           stopReason: _stopReason,
           responseModel: _responseModel,
@@ -1556,7 +1559,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
           phases: phaseTimings,
           version: ROBOGRADE_VERSION,
           epoch: GRADING_EPOCH,   // pool by THIS, not by version - see lib/version.js
-          model: PRIMARY_MODEL,
+          model: DEEP_MODEL,
           deepAssessment: true,
           imageCount: macroBlocks.length,
           costUsd: 0,

@@ -25,7 +25,7 @@
 //         tags for non-color-breaking defects (S14 May 22)
 // =============================================================================
 import { ROBOGRADE_VERSION, GRADING_EPOCH } from '../lib/version.js';
-import { PRIMARY_MODEL, MAIN_EFFORT, ratesFor, costOf } from '../lib/model.js';
+import { PRIMARY_MODEL, MAIN_EFFORT, ratesFor, costOf, gradingModelFor } from '../lib/model.js';
 import { parseAblation, applyAblation } from '../lib/ablation.js';
 import { anthropicWithRetry, fetchTimeout } from '../lib/anthropic_retry.js';
 import { getBookNote } from '../lib/book_notes.js';
@@ -1138,9 +1138,7 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
   //
   // See shared/Notes/OPUS_55_ABLATION_PLAN.md.
   const _abl = parseAblation(req.body && req.body.ablate);
-  const _activeModel = (req.body && typeof req.body.model === 'string' && req.body.model.trim())
-    ? req.body.model.trim()
-    : PRIMARY_MODEL;
+  const _activeModel = gradingModelFor(req.body);   // v7.22: allowlisted (lib/model.js)
   let _activePrompt = systemPrompt;
   let _ablApplied = [];
   if (_abl.ids.length) {

@@ -25,7 +25,7 @@
 // perImage:true sends each image as its OWN call, so nothing competes spatially
 // either — the strongest form of the question. That is arm C in the plan.
 import process from 'node:process';
-import { PRIMARY_MODEL, costOf } from '../lib/model.js';
+import { PRIMARY_MODEL, costOf, GRADING_MODELS_ALLOWED, BASIC_MODELS_ALLOWED } from '../lib/model.js';
 import { ROBOGRADE_VERSION } from '../lib/version.js';
 import { getAdminDb } from '../lib/batch_common.js';
 import { buildBasicPrompt } from '../lib/basic_prompt.js';
@@ -169,6 +169,10 @@ export default async function handler(req, res) {
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return res.status(500).json({ error: 'no ANTHROPIC_API_KEY' });
+  // v7.22: allowlisted. Any signed-in caller can reach this endpoint, so it must not be able
+  // to name an arbitrary (or expensive) model.
+  const _probeOk = [...GRADING_MODELS_ALLOWED, ...BASIC_MODELS_ALLOWED];
+  if (model && !_probeOk.includes(model)) return res.status(400).json({ error: 'model not allowed', allowed: _probeOk });
   const useModel = model || PRIMARY_MODEL;
 
   const block = (img) => ({

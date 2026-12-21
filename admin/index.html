@@ -3264,7 +3264,9 @@ const RGV2 = (function () {
     if (rg.frontScore == null && rg.backScore == null && rg.spineScore == null) return null;
     var defects = Array.isArray(rg.defects) ? rg.defects : [];
     var interiorDefect = defects.some(function (d) {
+      // v7.22: a blank-severity entry (distribution stamp, arrival-date writing) is a record, not damage.
       return String(d && d.category || "").toLowerCase() === "interior" &&
+             String(d && d.severity || "").trim() !== "" &&
              INT_FLAW.test(String(d && d.type || ""));
     });
     // v5.05: which exterior faces carry a real (severity-bearing) defect, so the
@@ -3734,14 +3736,15 @@ function renderItemDetail(it) {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;max-width:100%;">
           <select id="def-type" style="padding:6px 8px;background:#222;border:1px solid #444;color:#eee;border-radius:4px;font-size:12px;min-width:0;width:100%;box-sizing:border-box">
             <option value="">— Type —</option>
-            ${['Corner blunting','Corner crease','Spine stress lines','Spine roll','Spine split','Spine wear','Edge wear','Edge tear','Crease','Color-breaking crease','Non-color-breaking crease','Tear','Tape','Tape residue','Missing piece','Paper loss','Soiling','Foxing','Stain','Water damage','Rust','Rust migration','Staple tear','Staple detachment','Tanning','Cover tanning','Surface abrasion','Surface wear','Surface crazing','Writing','Stamp','Sticker','Sticker residue','Subscription crease','Bindery defect','Production defect','Printing defect','Gloss loss','Dust shadow','Centerfold detachment','Brittleness'].map(t => `<option value="${t}">${t}</option>`).join('')}
+            ${['Bindery defect','Brittleness','Centerfold detachment','Color-breaking crease','Corner blunting','Corner crease','Corner crunch','Cover tanning','Crease','Dust shadow','Edge tear','Edge wear','Foxing','Gloss loss','Missing piece','Non-color-breaking crease','Paper loss','Printing defect','Production defect','Rust','Rust migration','Soiling','Spine roll','Spine split','Spine stress lines','Spine wear','Stain','Stamp','Staple detachment','Staple tear','Sticker','Sticker residue','Subscription crease','Surface abrasion','Surface crazing','Surface wear','Tanning','Tape','Tape residue','Tear','Water damage','Writing'].map(t => `<option value="${t}">${t}</option>`).join('')}
           </select>
           <select id="def-location" style="padding:6px 8px;background:#222;border:1px solid #444;color:#eee;border-radius:4px;font-size:12px;min-width:0;width:100%;box-sizing:border-box">
             <option value="">— Location —</option>
-            ${['Front','Top Left Front','Top Right Front','Bottom Left Front','Bottom Right Front','Back','Top Left Back','Top Right Back','Bottom Left Back','Bottom Right Back','Spine','Interior'].map(l => `<option value="${l}">${l}</option>`).join('')}
+            ${['Front','Top Front','Bottom Front','Left Front','Right Front','Top Left Front','Top Right Front','Bottom Left Front','Bottom Right Front','Back','Top Back','Bottom Back','Left Back','Right Back','Top Left Back','Top Right Back','Bottom Left Back','Bottom Right Back','Spine','Upper Spine','Middle Spine','Lower Spine','Interior'].map(l => `<option value="${l}">${l}</option>`).join('')}
           </select>
           <select id="def-severity" style="padding:6px 8px;background:#222;border:1px solid #444;color:#eee;border-radius:4px;font-size:12px;min-width:0;width:100%;box-sizing:border-box">
-            <option value="Low">Low</option>
+            <option value="">None (no deduction)</option>
+            <option value="Low" selected>Low</option>
             <option value="Med">Med</option>
             <option value="High">High</option>
           </select>
@@ -4966,7 +4969,7 @@ function addDefectFromForm() {
     : _lc.includes('back') ? 'Back'
     : 'Front';
   window._adminDefects.push({
-    type, location: location || '', severity: severity || 'Low',
+    type, location: location || '', severity: severity || '',   // v7.21: blank = recorded, no deduction
     measurement: measurement || '', colorBreaking: !!colorBreaking,
     category
   });
