@@ -2599,7 +2599,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.18";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.20";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2610,7 +2610,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.18");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.20");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -16419,7 +16419,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.18"),
+      appVersion: (window.RG_GRADING_VERSION || "7.20"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -19136,6 +19136,16 @@ function openCropper(type, index) {
   // v6.61: reopen on the ORIGINAL, not on the last crop, so the handles can
   // always be dragged back out to anything that was ever in the frame.
   const _key = type + ":" + index;
+  // 2026-12-18 (support email, Full photos): the stored original belongs to the
+  // photo that was CROPPED in this slot. If the slot now holds a different photo
+  // (red X then a retake, an upload, the photo-placing overlay, a swap) that
+  // original is stale, and reopening on it put the old photo back. Only reuse it
+  // when the slot still shows exactly the image that crop produced.
+  if (formData._cropOriginals && formData._cropOriginals[_key]
+      && !(formData._cropResults && formData._cropResults[_key] === shown)) {
+    delete formData._cropOriginals[_key];
+    if (formData._cropBoxes) delete formData._cropBoxes[_key];
+  }
   const _orig = formData._cropOriginals && formData._cropOriginals[_key];
   const src = _orig || shown;
   _cropperReopenBox = (_orig && formData._cropBoxes && formData._cropBoxes[_key]) || null;
@@ -19500,6 +19510,10 @@ function confirmCrop() {
     if (!formData._cropOriginals[_key] && _cropperOriginalSrc) {
       formData._cropOriginals[_key] = _cropperOriginalSrc;
     }
+    // What this crop puts in the slot, so openCropper can tell the original
+    // still belongs to the photo on screen.
+    if (!formData._cropResults) formData._cropResults = {};
+    formData._cropResults[_key] = dataUrl;
     // The applied box, normalised against the image, so the next open can show
     // the same framing rather than snapping back to the whole frame.
     const _cd = _cropperInstance.getCropBoxData();
@@ -22343,7 +22357,13 @@ function _afterLayout() {
 }
 
 async function runCropperSequence(captures, kind) {
-  const ordered = [ ...captures ];
+  // 2026-12-18: a slot shot twice in one camera session (going back to retake
+  // it) left BOTH captures in the list, so the cropper opened on the first,
+  // superseded photo before the retake. Keep only the LAST capture per slot,
+  // in the order the slots were first shot.
+  const _lastBySlot = new Map();
+  for (const c of (captures || [])) _lastBySlot.set(c.slot, c);
+  const ordered = [ ...new Set((captures || []).map(c => c.slot)) ].map(sl => _lastBySlot.get(sl));
   let _firstCrop = true;
   for (const cap of ordered) {
     if (kind === "uvfront") {
