@@ -258,6 +258,15 @@ export default async function handler(req, res) {
     cacheProfile = null
   } = req.body;
   if (!images || images.length === 0) return res.status(400).json({ error: 'No images provided' });
+  // v7.32: an unknown prompt-variant id is refused BEFORE anything is spent. Until
+  // now it was reported back and the book graded anyway with the ids that were
+  // known, so a typo ("SN" for "S2") paid for a whole round of the wrong arm.
+  {
+    const _ablEarly = parseAblation(req.body && req.body.ablate);
+    if (_ablEarly.unknown.length) {
+      return sseError(400, { error: 'Unknown prompt variant(s): ' + _ablEarly.unknown.join(', ') + '. Nothing was graded.' });
+    }
+  }
 
   // ── S16: slab-detection micro-call (mode:'slabcheck') ───────────────────────
   // A tiny Haiku vision call answering "is this comic in a graded slab case?"
