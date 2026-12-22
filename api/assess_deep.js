@@ -840,9 +840,13 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
     let text;
     let _inputTokens = null, _outputTokens = null, _cacheReadInputTokens = null;
     let _cacheCreationInputTokens = null, _stopReason = null, _responseModel = null;
+    // v7.24 Robo's thoughts - see api/assess.js. Streaming only; display only.
+    const _thoughts = (wantsSSE && req.body && req.body.thoughts === true) ? [] : null;
+    const _thoughtT0 = Date.now();
 
     if (wantsSSE) {
       _antBody.stream = true;
+      if (_thoughts) _antBody.thinking = { ...(_antBody.thinking || { type: 'adaptive' }), display: 'titles' };
       const ctrl = new AbortController();
       const _streamTimeout = setTimeout(() => ctrl.abort(), 55000);
 
@@ -855,7 +859,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
               'Content-Type': 'application/json',
               'x-api-key': apiKey,
               'anthropic-version': '2023-06-01',
-              ...(DEEP_CACHE_ENABLED ? { 'anthropic-beta': 'extended-cache-ttl-2025-04-11' } : {})
+              ...((DEEP_CACHE_ENABLED || _thoughts) ? { 'anthropic-beta': [DEEP_CACHE_ENABLED ? 'extended-cache-ttl-2025-04-11' : '', _thoughts ? 'thinking-display-titles-2026-12-01' : ''].filter(Boolean).join(',') } : {})
             },
             body: JSON.stringify(_antBody),
             signal: ctrl.signal
@@ -911,6 +915,9 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
             if (!phasesEmitted.has(4) && accumulated.includes('"roboGrade"')) {
               sseEvent('phase', { phase: 4, name: 'confirming' }); phasesEmitted.add(4);
             }
+          } else if (t === 'content_block_delta' && parsedEvt.delta && parsedEvt.delta.type === 'thinking_delta') {
+            const _th = String(parsedEvt.delta.thinking || '').trim();
+            if (_thoughts && _th) { _thoughts.push({ atMs: Date.now() - _thoughtT0, text: _th }); sseEvent('thought', { text: _th }); }
           } else if (t === 'message_start' && parsedEvt.message) {
             const u = parsedEvt.message.usage || {};
             _inputTokens = u.input_tokens || _inputTokens;
@@ -1303,6 +1310,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
     try {
       parsed._diagnostics.responseModel = (typeof _responseModel !== 'undefined' && _responseModel) || DEEP_MODEL;
       parsed._diagnostics.outputTokens = _outputTokens || 0;
+      if (typeof _thoughts !== 'undefined' && _thoughts) parsed._diagnostics.thoughts = _thoughts;
       parsed._diagnostics.costUsd = +(costOf({ input_tokens: _inputTokens || 0, output_tokens: _outputTokens || 0,
         cache_read_input_tokens: _cacheReadInputTokens || 0, cache_creation_input_tokens: _cacheCreationInputTokens || 0
       }, DEEP_MODEL, '1h') + (_printingCheckCost || 0)).toFixed(5);

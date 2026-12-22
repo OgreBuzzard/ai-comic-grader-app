@@ -1308,11 +1308,18 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
     let _cacheCreationInputTokens = null;
     let _stopReason = null;
     let _responseModel = null;
+    // v7.24 ROBO'S THOUGHTS. A caller that asks (thoughts:true, streaming only) gets
+    // the model's thinking TITLES (beta): short status lines, collected here, sent
+    // as 'thought' events as they arrive, and returned in _diagnostics.thoughts.
+    // Display only - the model thinks exactly as it would without it. The
+    // Calibration Studio uses it; the app does not ask for it yet.
+    const _thoughts = (wantsSSE && req.body && req.body.thoughts === true) ? [] : null;
 
     if (wantsSSE) {
       // Streaming branch: ask Anthropic for SSE, scan deltas for field
       // markers, forward phase events to our SSE client.
       _antBody.stream = true;
+      if (_thoughts) _antBody.thinking = { ...(_antBody.thinking || { type: 'adaptive' }), display: 'titles' };
       const _streamBody = JSON.stringify(_antBody);
 
       const ctrl = new AbortController();
@@ -1330,7 +1337,8 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
               'Content-Type': 'application/json',
               'x-api-key': apiKey,
               'anthropic-version': '2023-06-01',
-              ..._cacheBeta
+              ..._cacheBeta,
+              ...(_thoughts ? { 'anthropic-beta': [_cacheBeta['anthropic-beta'], 'thinking-display-titles-2026-12-01'].filter(Boolean).join(',') } : {})
             },
             body: _streamBody,
             signal: ctrl.signal
@@ -1409,6 +1417,9 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
               sseEvent('phase', { phase: 4, name: 'confirming' });
               phasesEmitted.add(4);
             }
+          } else if (t === 'content_block_delta' && parsedEvt.delta && parsedEvt.delta.type === 'thinking_delta') {
+            const _th = String(parsedEvt.delta.thinking || '').trim();
+            if (_thoughts && _th) { _thoughts.push({ atMs: Date.now() - _primaryStart, text: _th }); sseEvent('thought', { text: _th }); }
           } else if (t === 'message_start' && parsedEvt.message) {
             // Capture early usage info (input_tokens is set at message_start;
             // output_tokens is updated in message_delta).
@@ -2127,6 +2138,7 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
       try {
         parsed._diagnostics.responseModel = _responseModel || _activeModel;
         parsed._diagnostics.outputTokens = _outputTokens || 0;
+        if (_thoughts) parsed._diagnostics.thoughts = _thoughts;
         parsed._diagnostics.costUsd = +(costOf({ input_tokens: _inputTokens || 0, output_tokens: _outputTokens || 0,
           cache_read_input_tokens: _cacheReadInputTokens || 0, cache_creation_input_tokens: _cacheCreationInputTokens || 0
         }, _activeModel, _cacheTtl) + (typeof _printingCheckCost === 'number' ? _printingCheckCost : 0)).toFixed(5);
