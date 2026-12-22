@@ -771,6 +771,7 @@ async function verifyUid(req) {
 }
 
 const RATES = {
+  'claude-opus-5-6':             { in: 4 / 1e6, out: 20 / 1e6 },
   'claude-opus-5-5':             { in: 4 / 1e6, out: 20 / 1e6 },
   'claude-opus-5':               { in: 5 / 1e6, out: 25 / 1e6 },
   'claude-opus-4-8':             { in: 5 / 1e6, out: 25 / 1e6 },
