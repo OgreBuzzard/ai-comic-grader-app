@@ -1299,6 +1299,14 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
 
     phaseTimings.totalMs = Date.now() - T0;
     parsed._diagnostics.phaseTimings = phaseTimings;
+    // v7.23: cost, model and output tokens on the response (see api/assess.js).
+    try {
+      parsed._diagnostics.responseModel = (typeof _responseModel !== 'undefined' && _responseModel) || DEEP_MODEL;
+      parsed._diagnostics.outputTokens = _outputTokens || 0;
+      parsed._diagnostics.costUsd = +(costOf({ input_tokens: _inputTokens || 0, output_tokens: _outputTokens || 0,
+        cache_read_input_tokens: _cacheReadInputTokens || 0, cache_creation_input_tokens: _cacheCreationInputTokens || 0
+      }, DEEP_MODEL, '1h') + (_printingCheckCost || 0)).toFixed(5);
+    } catch (e) {}
 
     // Fire-and-forget timing record
     try {

@@ -149,6 +149,15 @@ export default async function handler(req, res) {
       });
     }
     whoami = { email: String(decoded.email || ''), uid: decoded.uid };
+    // v7.23 OWNER ONLY. This endpoint calls a model with no credit check, so a sign-in
+    // alone let ANY user run free model calls. ADMIN_EMAILS exists only on the admin
+    // deployment (see above), so the owner's address is named here - the same one
+    // index.html already uses for its own admin check. Verified email required, so an
+    // unverified account claiming the address does not pass.
+    const OWNER = 'wherethehellismatt@gmail.com';
+    if (whoami.email.toLowerCase() !== OWNER || decoded.email_verified !== true) {
+      return res.status(403).json({ error: 'owner only', detail: 'This diagnostic endpoint is limited to the Robograder owner account.' });
+    }
   } catch (e) {
     return res.status(500).json({ error: 'auth check crashed', detail: String(e && e.message || e) });
   }
@@ -162,7 +171,7 @@ export default async function handler(req, res) {
   // 'low' that grading ships would be measuring a configuration Fable has never
   // run in, which is the opposite of reproducing what it saw. Pass
   // effort: null to send no override and let each model use its own default.
-  const { question = 'tape', images = [], perImage = false, label = '', model = null, effort = 'low', maxTokens = 4096, context = '' } = req.body || {};
+  const { question = 'tape', images = [], perImage = false, label = '', model = null, effort = 'low', maxTokens = 4096, context = '', thoughts = false } = req.body || {};
   const prompt = QUESTIONS[question];
   if (!prompt) return res.status(400).json({ error: 'unknown question', known: Object.keys(QUESTIONS) });
   if (!Array.isArray(images) || !images.length) return res.status(400).json({ error: 'no images' });
@@ -198,13 +207,54 @@ export default async function handler(req, res) {
       messages: [ { role: 'user', content: [ ...imgs.map(block), { type: 'text', text: (context ? String(context).slice(0, 500) + '\n\n' : '') + prompt } ] } ]
     };
     if (effort) body.output_config = { effort };
+    // v7.23 THINKING TITLES (beta), for Matt to read what "Robo's thoughts" would say.
+    // Only on the 5.6 models, which think on every request anyway: asking a model that
+    // does NOT always think for a thinking display would switch thinking ON and change
+    // what the round measures. Titles only arrive on a streamed request, so this path
+    // streams and rebuilds the same { content, usage, stop_reason } a plain call returns.
+    const _wantThoughts = thoughts === true && /-5-6$/.test(useModel);
     const t0 = Date.now();
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify(body)
-    });
-    const j = await r.json();
+    let j, r, _thoughts = null;
+    if (_wantThoughts) {
+      body.thinking = { type: 'adaptive', display: 'titles' };
+      body.stream = true;
+      r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01',
+                   'anthropic-beta': 'thinking-display-titles-2026-12-01' },
+        body: JSON.stringify(body)
+      });
+      if (!r.ok) { j = await r.json().catch(() => ({})); }
+      else {
+        _thoughts = [];
+        let text = '', usage = {}, stop = null, mdl = null, buf = '';
+        const reader = r.body.getReader(), dec = new TextDecoder();
+        for (;;) {
+          const { value, done } = await reader.read(); if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const evs = buf.split('\n\n'); buf = evs.pop() || '';
+          for (const ev of evs) {
+            const data = ev.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('');
+            if (!data) continue;
+            let e; try { e = JSON.parse(data); } catch { continue; }
+            if (e.type === 'message_start' && e.message) { usage = { ...(e.message.usage || {}) }; mdl = e.message.model; }
+            else if (e.type === 'content_block_delta' && e.delta) {
+              if (e.delta.type === 'text_delta') text += e.delta.text || '';
+              else if (e.delta.type === 'thinking_delta' && e.delta.thinking && e.delta.thinking.trim())
+                _thoughts.push({ atMs: Date.now() - t0, text: e.delta.thinking.trim() });
+            } else if (e.type === 'message_delta') { usage = { ...usage, ...(e.usage || {}) }; stop = (e.delta && e.delta.stop_reason) || stop; }
+          }
+        }
+        j = { content: [{ type: 'text', text }], usage, stop_reason: stop, model: mdl };
+      }
+    } else {
+      r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify(body)
+      });
+      j = await r.json();
+    }
     if (!r.ok) return { tag, error: j.error ? j.error.message : ('HTTP ' + r.status) };
     const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
     let parsed = null;
@@ -258,6 +308,7 @@ export default async function handler(req, res) {
       inputTokens: j.usage ? j.usage.input_tokens : null,
       outputTokens: j.usage ? j.usage.output_tokens : null,
       costUsd: Number(_cost.toFixed(6)),
+      ...(_thoughts ? { thoughts: _thoughts } : {}),
       parsed,
       raw: parsed ? undefined : text.slice(0, 1200)
     };

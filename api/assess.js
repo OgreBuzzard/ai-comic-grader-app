@@ -2122,6 +2122,15 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
       // a result for that arm.
       if (!parsed._diagnostics) parsed._diagnostics = {};
       parsed._diagnostics.diag = _diag;
+      // v7.23: what this call cost and how much it wrote, on the response itself, so a
+      // calibration round records it without needing admin access to the Logs.
+      try {
+        parsed._diagnostics.responseModel = _responseModel || _activeModel;
+        parsed._diagnostics.outputTokens = _outputTokens || 0;
+        parsed._diagnostics.costUsd = +(costOf({ input_tokens: _inputTokens || 0, output_tokens: _outputTokens || 0,
+          cache_read_input_tokens: _cacheReadInputTokens || 0, cache_creation_input_tokens: _cacheCreationInputTokens || 0
+        }, _activeModel, _cacheTtl) + (typeof _printingCheckCost === 'number' ? _printingCheckCost : 0)).toFixed(5);
+      } catch (e) {}
       const db = await getAdminDb();
       if (db) {
         const key = (parsed.roboGrade && parsed.roboGrade.roboGradeId)
