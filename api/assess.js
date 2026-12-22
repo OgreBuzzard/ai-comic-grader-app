@@ -528,8 +528,12 @@ export default async function handler(req, res) {
   // The fallback exists so deployments work cleanly during the upgrade window
   // before pq_psa.jpg is uploaded to the repo. Once it lands, every assessment
   // uses it automatically.
-  async function fetchPageQualityReference(baseUrl) {
+  async function fetchPageQualityReference(baseUrl, relative) {
+    // v7.31: ablation arm P1 swaps in pq_relative.jpg (17 CGC interiors, each
+    // with a white board in frame, grouped by CGC page quality). Arm-only until
+    // a round says otherwise; the live path is unchanged.
     const candidates = [
+      ...(relative ? [`${baseUrl}/Grade_Reference/pq_relative.jpg`] : []),
       `${baseUrl}/Grade_Reference/pq_psa.jpg`,
       `${baseUrl}/Grade_Reference/pq.jpg`
     ];
@@ -541,7 +545,8 @@ export default async function handler(req, res) {
         const b64 = Buffer.from(buf).toString('base64');
         return {
           imageBlock: { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } },
-          isPsaReference: url.endsWith('pq_psa.jpg')
+          isPsaReference: url.endsWith('pq_psa.jpg'),
+          isRelativeReference: url.endsWith('pq_relative.jpg')
         };
       } catch (e) {
         // try next candidate
@@ -726,6 +731,7 @@ export default async function handler(req, res) {
 
   // Run ComicVine cover fetch and page quality fetch in parallel
   let pageQualityImageBlock = null;
+  let pqIsRelativeReference = false;  // v7.31: ablation arm P1 only
   let pqIsPsaReference = false;  // true once pq_psa.jpg is uploaded; prompt language adapts
   if (isCGC) {
     runComicVine = async function(cvTitle, cvIssue, cvYearHint) {
@@ -862,10 +868,12 @@ export default async function handler(req, res) {
     }
     const cvFetch = (refTitle && refIssue && COMICVINE_API_KEY && !suppressReference && !AB_FORCE_SUPPRESS_REFERENCE && !usedLocalRef) ? runComicVine(refTitle, refIssue, refYear) : Promise.resolve();
 
-    const pqFetch = baseUrl ? fetchPageQualityReference(baseUrl).then(r => {
+    const _pqRelative = /(^|,)\s*P1\s*(,|$)/i.test(String((req.body && req.body.ablate) || ''));
+    const pqFetch = baseUrl ? fetchPageQualityReference(baseUrl, _pqRelative).then(r => {
       if (r) {
         pageQualityImageBlock = r.imageBlock;
         pqIsPsaReference = r.isPsaReference;
+        pqIsRelativeReference = !!r.isRelativeReference;
       }
     }) : Promise.resolve();
     const _refImageStart = Date.now();
@@ -1250,7 +1258,9 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
             ] : [])
           ] : []),
           ...(pageQualityImageBlock ? [
-            { type: 'text', text: pqIsPsaReference
+            { type: 'text', text: pqIsRelativeReference
+              ? 'PAGE QUALITY REFERENCE (calibrated against CGC): the following image shows the interior photos of 17 CGC-graded books, each photographed with a WHITE BOARD in the frame, grouped by the page quality CGC printed on the label: 8 White, 8 Off-White to White, 1 Off-White. Notice that the pages look cream in EVERY one of them, including the White books, because a phone photo of real paper under room light always reads warmer than a bleached white board. So do not read page quality from the page colour on its own. Find the white board, sheet of paper or bag backing in the photo being assessed and judge the GAP between it and the unprinted paper (word balloons, gutters, margins). Match that gap to the closest examples. White and Off-White to White are the two common results for books like these and the difference between them is small; call White when the gap looks like the White examples, and do not default to Off-White to White. Go below Off-White to White only when the paper is plainly darker or browner than every example here, or is visibly brittle, foxed or brown at the edges.'
+              : pqIsPsaReference
               ? 'PAGE QUALITY REFERENCE (calibrated against PSA): The following image shows interior photos of real books that were professionally graded by PSA, labeled with PSA\'s actual page quality designation for each book. These are the ground-truth anchor for your page quality assessment. The reference covers the upper part of the scale (White through Off-White to White) — every interior shown is at OW/W or better. RULE: If the interior photo of the book you are assessing looks comparable in tone to ANY of the reference examples, assign Off-White to White or White accordingly — match the closest reference. Only assign Off-White or lower if the interior is visibly more tanned than EVERY reference image. The vast majority of Silver and Bronze Age books fall within this OW/W-and-better range. Use the same designations PSA uses (and which are also valid CGC designations).'
               : 'PAGE QUALITY REFERENCE: The following image shows the CGC page quality color scale from White (10) down to Tan (5). If any of your assessment photos show interior pages, compare the non-inked white space color against this scale to determine page quality. When in doubt, round up — most Silver and Bronze Age books grade at Off-White or higher.'
             },
