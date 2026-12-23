@@ -580,7 +580,10 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
           // Override per request to A/B it: span 2 = 5 images, 1 = 3, 0 = 1 (the
           // initial grade alone, no context above or below).
           const _spanRaw = (req.body && req.body.gradeRefSpan);
-          const _span = Number.isFinite(Number(_spanRaw)) ? Math.max(0, Math.min(2, Number(_spanRaw))) : GRADE_REF_SPAN;
+          // v7.34: -1 = NO grade-reference images at all, for the cost audit's A/B
+          // (do the three bracket images earn their ~4,400 input tokens a Deep?).
+          const _span = Number.isFinite(Number(_spanRaw)) ? Math.max(-1, Math.min(2, Number(_spanRaw))) : GRADE_REF_SPAN;
+          if (_span < 0) throw new Error('grade references off for this request');
           const lo = Math.max(0, idx - _span), hi = Math.min(CGC_GRADE_SCALE.length - 1, idx + _span);
           const windowGrades = CGC_GRADE_SCALE.slice(lo, hi + 1);  // 2*_span+1, ascending
           const baseUrl = process.env.APP_URL || 'https://robograder.app';
@@ -1310,6 +1313,10 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
     try {
       parsed._diagnostics.responseModel = (typeof _responseModel !== 'undefined' && _responseModel) || DEEP_MODEL;
       parsed._diagnostics.outputTokens = _outputTokens || 0;
+      // v7.34: the input side too, so a Studio round can split cost into cached / uncached / written.
+      parsed._diagnostics.inputTokens = _inputTokens || 0;
+      parsed._diagnostics.cacheReadInputTokens = _cacheReadInputTokens || 0;
+      parsed._diagnostics.cacheCreationInputTokens = _cacheCreationInputTokens || 0;
       if (typeof _thoughts !== 'undefined' && _thoughts) parsed._diagnostics.thoughts = _thoughts;
       parsed._diagnostics.costUsd = +(costOf({ input_tokens: _inputTokens || 0, output_tokens: _outputTokens || 0,
         cache_read_input_tokens: _cacheReadInputTokens || 0, cache_creation_input_tokens: _cacheCreationInputTokens || 0

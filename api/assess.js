@@ -2157,6 +2157,10 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
       try {
         parsed._diagnostics.responseModel = _responseModel || _activeModel;
         parsed._diagnostics.outputTokens = _outputTokens || 0;
+        // v7.34: the input side too, so a Studio round can split cost into cached / uncached / written.
+        parsed._diagnostics.inputTokens = _inputTokens || 0;
+        parsed._diagnostics.cacheReadInputTokens = _cacheReadInputTokens || 0;
+        parsed._diagnostics.cacheCreationInputTokens = _cacheCreationInputTokens || 0;
         if (_thoughts) parsed._diagnostics.thoughts = _thoughts;
         parsed._diagnostics.costUsd = +(costOf({ input_tokens: _inputTokens || 0, output_tokens: _outputTokens || 0,
           cache_read_input_tokens: _cacheReadInputTokens || 0, cache_creation_input_tokens: _cacheCreationInputTokens || 0
