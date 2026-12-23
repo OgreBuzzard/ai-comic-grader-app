@@ -1217,6 +1217,37 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
 
     // Build the messages payload (used by both streaming and non-streaming
     // branches; identical content either way).
+    // ── v7.35 MAIN LAYOUT v2 (cost audit, Matt 2026-12-23) ─────────────────
+    // The text after §§CACHE_SPLIT§§ is mostly STATIC (the Photograder rubric, the
+    // PHASE 4 output rules and the JSON schema, ~4,000 tokens) but used to bill at
+    // full price on every call because the per-book lines sat in front of it. v2
+    // keeps the static part in the system prompt and moves the per-book lines
+    // (known identity, score/grade ceiling, label, census, book notes) into the user
+    // message, after the page-quality reference image, which now carries its own
+    // cache breakpoint. Same words, different place. Opt-in per request until a
+    // Studio round shows the grades do not move.
+    const _pqBlocks = pageQualityImageBlock ? [
+            { type: 'text', text: pqIsRelativeReference
+              ? 'PAGE QUALITY REFERENCE (calibrated against CGC): the following image shows the interior photos of 17 CGC-graded books, each photographed with a WHITE BOARD in the frame, grouped by the page quality CGC printed on the label: 8 White, 8 Off-White to White, 1 Off-White. Notice that the pages look cream in EVERY one of them, including the White books, because a phone photo of real paper under room light always reads warmer than a bleached white board. So do not read page quality from the page colour on its own. Find the white board, sheet of paper or bag backing in the photo being assessed and judge the GAP between it and the unprinted paper (word balloons, gutters, margins). Match that gap to the closest examples. White and Off-White to White are the two common results for books like these and the difference between them is small; call White when the gap looks like the White examples, and do not default to Off-White to White. Go below Off-White to White only when the paper is plainly darker or browner than every example here, or is visibly brittle, foxed or brown at the edges.'
+              : pqIsPsaReference
+              ? 'PAGE QUALITY REFERENCE (calibrated against PSA): The following image shows interior photos of real books that were professionally graded by PSA, labeled with PSA\'s actual page quality designation for each book. These are the ground-truth anchor for your page quality assessment. The reference covers the upper part of the scale (White through Off-White to White) — every interior shown is at OW/W or better. RULE: If the interior photo of the book you are assessing looks comparable in tone to ANY of the reference examples, assign Off-White to White or White accordingly — match the closest reference. Only assign Off-White or lower if the interior is visibly more tanned than EVERY reference image. The vast majority of Silver and Bronze Age books fall within this OW/W-and-better range. Use the same designations PSA uses (and which are also valid CGC designations).'
+              : 'PAGE QUALITY REFERENCE: The following image shows the CGC page quality color scale from White (10) down to Tan (5). If any of your assessment photos show interior pages, compare the non-inked white space color against this scale to determine page quality. When in doubt, round up — most Silver and Bronze Age books grade at Off-White or higher.'
+            },
+            pageQualityImageBlock
+          ] : [];
+    let _v2 = null;
+    if (req.body && req.body.mainLayout === 'v2') {
+      const _sp = _activePrompt.split('§§CACHE_SPLIT§§');
+      const _tail = _sp[1] || '';
+      const _k = _tail.indexOf('## PHASE 4 — OUTPUT');
+      if (_k > 0) {
+        let _var = _tail.slice(0, _k);
+        const _hasRubric = _var.includes(PHOTOGRADER_RUBRIC_MAIN);
+        if (_hasRubric) _var = _var.replace(PHOTOGRADER_RUBRIC_MAIN, '');
+        _v2 = { prefix: _sp[0], static: (_hasRubric ? PHOTOGRADER_RUBRIC_MAIN + '\n\n' : '') + _tail.slice(_k), variable: _var.replace(/\n{3,}/g, '\n\n').trim() };
+      }
+    }
+    _diag.mainLayout = _v2 ? 'v2' : 'v1';
     const _antBody = {
       model: _activeModel,
       // S15 May 29: explicitly set effort=medium via output_config. Opus 4.8's
@@ -1254,10 +1285,22 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
       // substantial thinking headroom + our ~1000-token JSON output without
       // overcommitting. Tune down if observed thinking tokens stay small.
       max_tokens: 16384,
-      system: (() => { const _sp = _activePrompt.split('§§CACHE_SPLIT§§'); if (!_cacheOn) return _sp.join(''); return [{ type: 'text', text: _sp[0], cache_control: _cacheCtl }, { type: 'text', text: _sp[1] || '' }]; })(),
+      system: (() => {
+        if (_v2) {
+          if (!_cacheOn) return _v2.prefix + _v2.static;
+          // The static half carries its own breakpoint only when there is no page-quality
+          // image after it to carry one (the image's breakpoint covers it otherwise).
+          return [{ type: 'text', text: _v2.prefix, cache_control: _cacheCtl },
+                  { type: 'text', text: _v2.static, ...(_pqBlocks.length ? {} : { cache_control: _cacheCtl }) }];
+        }
+        const _sp = _activePrompt.split('§§CACHE_SPLIT§§'); if (!_cacheOn) return _sp.join(''); return [{ type: 'text', text: _sp[0], cache_control: _cacheCtl }, { type: 'text', text: _sp[1] || '' }]; })(),
       messages: [{
         role: 'user',
         content: [
+          // v7.35 LAYOUT v2 (mainLayout:'v2'): page-quality reference first, cached;
+          // then the per-book instructions that used to sit in the system prompt.
+          ...(_v2 ? [..._pqBlocks.map((b, i, arr) => (i === arr.length - 1 && _cacheOn) ? { ...b, cache_control: _cacheCtl } : b),
+                     { type: 'text', text: 'BOOK-SPECIFIC INSTRUCTIONS FOR THIS ASSESSMENT. They apply together with the system instructions above:\n' + _v2.variable }] : []),
           ...(referenceImageBlock ? [
             { type: 'text', text: 'REFERENCE IMAGE(S): The following ' + (referenceBackImageBlock ? 'images are clean scans of the FRONT and BACK covers' : 'image is a clean cover scan') + ' of this exact issue, showing how the book should look without damage. Use them to identify missing pieces, color loss, and damage by comparing against your assessment photos.' },
             referenceImageBlock,
@@ -1266,15 +1309,7 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
               referenceBackImageBlock
             ] : [])
           ] : []),
-          ...(pageQualityImageBlock ? [
-            { type: 'text', text: pqIsRelativeReference
-              ? 'PAGE QUALITY REFERENCE (calibrated against CGC): the following image shows the interior photos of 17 CGC-graded books, each photographed with a WHITE BOARD in the frame, grouped by the page quality CGC printed on the label: 8 White, 8 Off-White to White, 1 Off-White. Notice that the pages look cream in EVERY one of them, including the White books, because a phone photo of real paper under room light always reads warmer than a bleached white board. So do not read page quality from the page colour on its own. Find the white board, sheet of paper or bag backing in the photo being assessed and judge the GAP between it and the unprinted paper (word balloons, gutters, margins). Match that gap to the closest examples. White and Off-White to White are the two common results for books like these and the difference between them is small; call White when the gap looks like the White examples, and do not default to Off-White to White. Go below Off-White to White only when the paper is plainly darker or browner than every example here, or is visibly brittle, foxed or brown at the edges.'
-              : pqIsPsaReference
-              ? 'PAGE QUALITY REFERENCE (calibrated against PSA): The following image shows interior photos of real books that were professionally graded by PSA, labeled with PSA\'s actual page quality designation for each book. These are the ground-truth anchor for your page quality assessment. The reference covers the upper part of the scale (White through Off-White to White) — every interior shown is at OW/W or better. RULE: If the interior photo of the book you are assessing looks comparable in tone to ANY of the reference examples, assign Off-White to White or White accordingly — match the closest reference. Only assign Off-White or lower if the interior is visibly more tanned than EVERY reference image. The vast majority of Silver and Bronze Age books fall within this OW/W-and-better range. Use the same designations PSA uses (and which are also valid CGC designations).'
-              : 'PAGE QUALITY REFERENCE: The following image shows the CGC page quality color scale from White (10) down to Tan (5). If any of your assessment photos show interior pages, compare the non-inked white space color against this scale to determine page quality. When in doubt, round up — most Silver and Bronze Age books grade at Off-White or higher.'
-            },
-            pageQualityImageBlock
-          ] : []),
+          ...(!_v2 ? _pqBlocks : []),
           ...(highGrade && imageBlocks.length >= 8 ? [
             { type: 'text', text: 'STANDARD ASSESSMENT PHOTOS (1-4): front cover, back cover, interior/page quality, raking light / spine.' },
             ...imageBlocks.slice(0, 4),

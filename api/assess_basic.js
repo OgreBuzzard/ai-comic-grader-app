@@ -36,6 +36,18 @@ function mediaTypeOf(mt) {
   if (c === 'image/jpg') return 'image/jpeg';
   return ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(c) ? c : 'image/jpeg';
 }
+// v7.35 FIX: the app sends each photo as a data-URL STRING (compressImage, the same
+// shape /api/assess takes). This endpoint only read {data, mediaType} objects, so a
+// string came through as an EMPTY image, the API refused it, and every Basic run from
+// the app failed with the generic error. The Studio's Basic rounds went through
+// /api/probe, which is why they passed. Both shapes are accepted now.
+function toBlock(img) {
+  if (typeof img === 'string') {
+    const m = img.match(/^data:([^;,]+)[^,]*,(.*)$/s);
+    return { type: 'image', source: { type: 'base64', media_type: mediaTypeOf(m ? m[1] : ''), data: m ? m[2] : img } };
+  }
+  return { type: 'image', source: { type: 'base64', media_type: mediaTypeOf(img && (img.mediaType || img.media_type)), data: String((img && img.data) || '').replace(/^data:[^,]+,/, '') } };
+}
 const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
 
 export default async function handler(req, res) {
@@ -111,7 +123,7 @@ export default async function handler(req, res) {
     max_tokens: 4096,
     system: [{ type: 'text', text: prompt.system, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: [
-      ...images.slice(0, 2).map(img => ({ type: 'image', source: { type: 'base64', media_type: mediaTypeOf(img.mediaType), data: String(img.data || '').replace(/^data:[^,]+,/, '') } })),
+      ...images.slice(0, 2).map(toBlock),
       { type: 'text', text: prompt.userText },
     ] }],
     output_config: { effort: 'low' },
