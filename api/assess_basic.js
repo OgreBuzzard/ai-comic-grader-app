@@ -121,7 +121,9 @@ export default async function handler(req, res) {
   const body = {
     model,
     max_tokens: 4096,
-    system: [{ type: 'text', text: prompt.system, cache_control: { type: 'ephemeral' } }],
+    // v7.37: 1-hour entry, kept alive by /api/cachewarm?mode=warmbasic. Was the
+    // default 5 minutes, which sparse free-tier traffic almost never hit.
+    system: [{ type: 'text', text: prompt.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
     messages: [{ role: 'user', content: [
       ...images.slice(0, 2).map(toBlock),
       { type: 'text', text: prompt.userText },
@@ -134,7 +136,7 @@ export default async function handler(req, res) {
     try {
       r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'extended-cache-ttl-2025-04-11' },
         body: JSON.stringify(body),
       });
     } catch (e) { if (attempt === 2) break; await new Promise(s => setTimeout(s, 1500)); continue; }
@@ -153,7 +155,7 @@ export default async function handler(req, res) {
   const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
   let parsed = null;
   try { parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); } catch (_) {}
-  const cost = costOf(j.usage || {}, model, '5m');
+  const cost = costOf(j.usage || {}, model, '1h');
 
   const timingKey = `basic_${stamp}_${Math.random().toString(36).slice(2, 8)}`;
   // Log cost + speed (kind:'basic'); awaited so Vercel does not freeze it mid-write.

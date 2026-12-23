@@ -143,6 +143,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cachewarm?mode=warmbasic",
+      "schedule": "*/15 * * * *"
+    },
+    {
       "path": "/api/credit_sweep",
       "schedule": "*/10 * * * *"
     },

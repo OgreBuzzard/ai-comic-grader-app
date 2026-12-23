@@ -73,6 +73,8 @@ import process from 'node:process';
 import { PRIMARY_MODEL, costOf } from '../lib/model.js';
 import { ROBOGRADE_VERSION } from '../lib/version.js';
 import { buildMainPrefix } from '../lib/main_prompt.js';
+import { buildBasicPrompt } from '../lib/basic_prompt.js';
+import { BASIC_MODEL } from '../lib/model.js';
 import { buildDeepPrefix, deepVariantFlags, DEEP_VARIANTS } from '../lib/deep_prompt.js';
 // S22: top-level, because the Deep ping needs it too. The only other use was
 // a local `const { createHash } = await import(...)` inside mode:'status', which
@@ -204,7 +206,8 @@ export default async function handler(req, res) {
   // the admin to show the Deep ping had never once run. That is the same shape
   // as the defect the comment above describes. Both warm modes spend about a
   // cent, write nothing but their own timestamp, and return no user data.
-  const _isCron = (_wantMode === 'warm' || _wantMode === 'warmdeep') && _cronCredentialed;
+  // v7.37: 'warmbasic' joins the list for the same reason 'warmdeep' had to.
+  const _isCron = (_wantMode === 'warm' || _wantMode === 'warmdeep' || _wantMode === 'warmbasic') && _cronCredentialed;
   // mode:'status' IS NOW OPEN (2026-10-27). It was behind a Firebase ID token,
   // which meant the only way to see whether the keep-warm ping had been running
   // was to mint a token by hand — so for weeks "cache warming isn't working"
@@ -462,6 +465,70 @@ export default async function handler(req, res) {
   // max_tokens is 1 and thinking is adaptive; with a 1-token ceiling there is
   // no room to think, so output spend stays at zero. If the API rejects that
   // pairing the error surfaces here rather than silently costing anything.
+  // ── mode:'warmbasic' — THE BASIC KEEP-WARM PING (v7.37, Matt 2026-12-23) ──
+  // Basic sends a ~22,000-token system prompt on Sonnet. It always carried a
+  // cache_control, but with the default 5-minute TTL and no ping: free-tier traffic
+  // is sparse, so nearly every Basic arrived to an EXPIRED entry and paid a 1.25x
+  // WRITE (~$0.064 a call, measured in the Studio's cold calls) instead of a read
+  // (~$0.010). api/assess_basic.js now writes a 1-hour entry, and this ping reads it
+  // every ~45 minutes so it never expires. The request shape is COPIED from
+  // assess_basic.js: same model, same single system block, same output_config, no
+  // thinking. Gated on its own last ping like warmdeep. ~$0.002 a ping, ~$2 a month.
+  if (mode === 'warmbasic') {
+    const apiKeyB = process.env.ANTHROPIC_API_KEY;
+    if (!apiKeyB) return res.status(500).json({ error: 'no ANTHROPIC_API_KEY' });
+    let dbB = null;
+    try { dbB = await getAdminDb(); } catch {}
+    const _warmDocB = 'cache_warm/basic';
+    if (!force && dbB) {
+      try {
+        const snapB = await dbB.doc(_warmDocB).get();
+        const lastB = snapB.exists ? Date.parse(snapB.data().lastWarmAt || '') : NaN;
+        if (Number.isFinite(lastB) && Date.now() - lastB < quietMinutes * 60 * 1000) {
+          return res.status(200).json({ ok: true, mode: 'warmbasic', skipped: true, version: ROBOGRADE_VERSION, costUsd: 0,
+            reason: 'Basic prefix pinged recently — still warm', minutesSinceLastPing: Math.round((Date.now() - lastB) / 60000), quietMinutes });
+        }
+      } catch { /* fail OPEN */ }
+    }
+    let _sysB;
+    try { _sysB = buildBasicPrompt().system; }
+    catch (e) { return res.status(500).json({ error: 'basic prompt build failed', detail: String(e && e.message || e) }); }
+    const _shaB = createHash('sha256').update(_sysB).digest('hex').slice(0, 16);
+    const _modelB = model || BASIC_MODEL;
+    const t0b = Date.now();
+    try {
+      const rB = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKeyB, 'anthropic-version': '2023-06-01',
+                   'anthropic-beta': 'extended-cache-ttl-2025-04-11' },
+        body: JSON.stringify({
+          model: _modelB,
+          max_tokens: 1,
+          system: [{ type: 'text', text: _sysB, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+          messages: [{ role: 'user', content: [{ type: 'text', text: 'ok' }] }],
+          output_config: { effort: 'low' }   // copied from assess_basic.js
+        })
+      });
+      const jB = await rB.json();
+      if (!rB.ok) return res.status(502).json({ error: 'anthropic error', mode: 'warmbasic', detail: jB.error ? jB.error.message : ('HTTP ' + rB.status) });
+      const uB = jB.usage || {};
+      const readB = uB.cache_read_input_tokens || 0, createdB = uB.cache_creation_input_tokens || 0;
+      const costB = costOf(uB, _modelB, '1h');
+      try {
+        if (dbB) await dbB.doc(_warmDocB).set({ lastWarmAt: new Date().toISOString(), lastRead: readB, lastCreated: createdB,
+          lastCostUsd: costB, prefixSha: _shaB, model: _modelB,
+          totalPings: (await dbB.doc(_warmDocB).get().then(x => (x.exists && x.data().totalPings) || 0).catch(() => 0)) + 1 }, { merge: true });
+      } catch {}
+      return res.status(200).json({ ok: true, mode: 'warmbasic', version: ROBOGRADE_VERSION, model: _modelB, prefixSha: _shaB,
+        prefixChars: _sysB.length, ms: Date.now() - t0b, ttl: '1h', cacheReadInputTokens: readB, cacheCreationInputTokens: createdB, costUsd: costB,
+        verdict: readB > 0 ? 'READ — the Basic entry was refreshed.'
+          : createdB > 0 ? 'WRITE — nothing was there to read. Expected on the first ping after a deploy. If EVERY ping writes, this ping and assess_basic.js have drifted apart.'
+          : 'NEITHER — the prefix may be under the minimum cacheable length for this model.' });
+    } catch (e) {
+      return res.status(500).json({ error: 'basic warm failed', detail: String(e && e.message || e) });
+    }
+  }
+
   if (mode === 'warmdeep') {
     const apiKeyD = process.env.ANTHROPIC_API_KEY;
     if (!apiKeyD) return res.status(500).json({ error: 'no ANTHROPIC_API_KEY' });
