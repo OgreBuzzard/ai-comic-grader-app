@@ -249,7 +249,9 @@ export default async function handler(req, res) {
   // log. Anything else is a whoami. (5.57 shipped without 'status' in this
   // list, so mode=status returned the whoami payload and the status block was
   // unreachable.)
-  if (req.method === 'GET' && _wantMode !== 'warm' && _wantMode !== 'warmdeep' && _wantMode !== 'status') {
+  // v7.42: 'warmbasic' was missing here, so every Basic ping since 7.37 got the whoami
+  // answer (HTTP 200) and never warmed anything.
+  if (req.method === 'GET' && !['warm', 'warmdeep', 'warmbasic', 'status'].includes(_wantMode)) {
     return res.status(200).json({ ok: true, ...whoami, version: ROBOGRADE_VERSION });
   }
 
@@ -285,6 +287,8 @@ export default async function handler(req, res) {
     if (!sdb) return res.status(500).json({ error: 'no db' });
     try {
       const d = (await sdb.doc('cache_warm/main').get()).data() || {};
+      let basicPing = null;   // v7.42: a Basic ping that never runs is now visible here
+      try { basicPing = (await sdb.doc('cache_warm/basic').get()).data() || null; } catch {}
       // THE THREE THINGS THAT WERE NOT VISIBLE, and without which "is cache
       // warming working" could not be answered from outside the Firestore
       // console. Each is free.
@@ -332,7 +336,7 @@ export default async function handler(req, res) {
         if (!isNaN(a) && !isNaN(b)) gapsMin.push(Math.round((a - b) / 60000));
       }
       return res.status(200).json({
-        ok: true, mode: 'status', version: ROBOGRADE_VERSION,
+        ok: true, mode: 'status', version: ROBOGRADE_VERSION, basicPing,
         lastWarmAt: d.lastWarmAt || null,
         minutesSinceLastPing: d.lastWarmAt ? Math.round((Date.now() - Date.parse(d.lastWarmAt)) / 60000) : null,
         totalPings: d.totalPings || 0,
