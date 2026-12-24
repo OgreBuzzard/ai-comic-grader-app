@@ -36,7 +36,7 @@ import { PRIMARY_MODEL, ratesFor, costOf, gradingModelFor } from '../lib/model.j
 import { anthropicWithRetry } from '../lib/anthropic_retry.js';
 import { computeScoreCeilingPenalty, mergePhotograder, PHOTOGRADER_RUBRIC_CLOSEUP } from '../lib/photograder.js';
 import { enforceCgcGrade } from '../lib/grade_definitions.js';
-import { buildDeepPrefix, deepVariantName } from '../lib/deep_prompt.js';
+import { buildDeepPrefix, deepVariantName, applyDeepVariant, DEEP_TEST_VARIANTS } from '../lib/deep_prompt.js';
 import { createHash as _deepCreateHash } from 'crypto';
 import { getAdminDb as getCreditDb, verifyUidFromAuthHeader } from '../lib/batch_common.js';
 import { reserveCredit, refundCredit, insufficientCreditsPayload } from '../lib/credits.js';
@@ -162,6 +162,10 @@ export default async function handler(req, res) {
   const DEEP_MODEL = gradingModelFor(req.body);
 
   const isRestoration = mode === 'restoration';
+  // v7.42: a test arm of the Deep prompt (lib/deep_prompt.js). Unknown ids are refused
+  // before anything is charged or sent.
+  const _dv = (req.body && req.body.deepVariant) || null;
+  if (_dv && !DEEP_TEST_VARIANTS.includes(_dv)) return sseError(400, { error: 'unknown deepVariant ' + String(_dv).slice(0, 20) });
 
   if (!initialAssessment || typeof initialAssessment !== 'object') {
     return sseError(400, { error: 'initialAssessment required' });
@@ -369,7 +373,8 @@ export default async function handler(req, res) {
   // entry no assessment read. Verified byte-identical to the previous inline
   // template across all four hasFrontCover x hasInteriorCovers combinations
   // before the swap; lib/deep_prompt_check.mjs re-checks the wiring.
-  const systemPrompt = buildDeepPrefix({ hasFrontCover, hasInteriorCovers }) + `§§CACHE_SPLIT§§INITIAL ASSESSMENT (authoritative — preserve all fields unless the macros provide explicit reason to change):
+  const _deepPrefix = buildDeepPrefix({ hasFrontCover, hasInteriorCovers });
+  const systemPrompt = (_dv ? applyDeepVariant(_deepPrefix, _dv) : _deepPrefix) + `§§CACHE_SPLIT§§INITIAL ASSESSMENT (${_dv ? 'a first draft — check it against your photos' : 'authoritative — preserve all fields unless the macros provide explicit reason to change'}):
 ${JSON.stringify({
   title: initialAssessment.title,
   issue: initialAssessment.issue,
@@ -389,8 +394,8 @@ ${JSON.stringify({
   }
 }, null, 2)}
 
-CGC TIER REFERENCE (candidate ±1, focused on initial grade):
-${gradeTierContext(initialGrade)}
+CGC TIER REFERENCE (${_dv ? 'the whole scale' : 'candidate ±1, focused on initial grade'}):
+${gradeTierContext(_dv ? null : initialGrade)}
 
 PAGE QUALITY SEVERITY — HARD RULE: any defect entry whose type is "Page quality" (or which describes page color, tanning designation, or paper tone) gets severity="" (empty string). Page quality is a descriptive observation, NOT a defect. Low/Med/High severity tags apply ONLY to actual defects.
 
@@ -1279,7 +1284,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
       // and nothing worse than a LOW-severity defect remains. Same two-part
       // test as the Main -- see the comment in api/assess.js. A 9.6 with a Med
       // defect still on it is not a book we are telling the user could be 9.8.
-      const _deepDefects = Array.isArray(parsed.defects) ? parsed.defects : [];
+      const _deepDefects = (parsed.roboGrade && Array.isArray(parsed.roboGrade.defects)) ? parsed.roboGrade.defects : [];   // v7.42: read parsed.defects, which is never filled
       const _deepHasRealDefect = _deepDefects.some(d => {
         const sev = String((d && d.severity) || '').trim().toLowerCase();
         return sev === 'high' || sev === 'med' || sev === 'medium';
@@ -1318,6 +1323,8 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
       parsed._diagnostics.cacheReadInputTokens = _cacheReadInputTokens || 0;
       parsed._diagnostics.cacheCreationInputTokens = _cacheCreationInputTokens || 0;
       if (typeof _thoughts !== 'undefined' && _thoughts) parsed._diagnostics.thoughts = _thoughts;
+      parsed._diagnostics.deepVariant = _dv;
+      parsed._diagnostics.floorReverted = !!(parsed.roboGrade && parsed.roboGrade._floorReverted);
       parsed._diagnostics.costUsd = +(costOf({ input_tokens: _inputTokens || 0, output_tokens: _outputTokens || 0,
         cache_read_input_tokens: _cacheReadInputTokens || 0, cache_creation_input_tokens: _cacheCreationInputTokens || 0
       }, DEEP_MODEL, '1h') + (_printingCheckCost || 0)).toFixed(5);

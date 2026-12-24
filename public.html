@@ -192,7 +192,7 @@
     var uncapped = roundHalf(rounded.front + rounded.back + rounded.spine + rounded.interior);
 
     var cap = DEPTH_CAP[depth] != null ? DEPTH_CAP[depth] : 9.0;
-    if (slabbed) cap = Math.min(cap, 9.5);   // slab can never reach RG 10 (no Full)
+    if (slabbed) cap = 9.5;   // a slab can reach 9.5 on any pass (Matt, 2026-12-24), never 10 (no Full)
     // S22: gate the perfect 10 (see TEN_GATE). No listed defects, White pages,
     // near-max faces — else the ceiling drops to 9.5.
     var _perfect10 = !input.hasDefects
@@ -857,7 +857,7 @@
     }
     if (state === 'unverified') {
       return `<div class="integrity-pill integrity-unverified" title="At least one assessed photo was uploaded from outside the app">
-        <span class="integrity-icon">⚠</span><span>Unverified: photos taken outside of app</span>
+        <span class="integrity-icon">⚠</span><span>Unverified: photos taken outside the app</span>
       </div>`;
     }
     return '';
@@ -998,7 +998,7 @@
     return `<div style="margin:16px 0;padding:14px;background:#f8f6f2;border-radius:10px;border:1px solid #e0dcd6">
       <div style="font-size:11px;font-weight:700;color:#6a5a4a;letter-spacing:1.5px;margin-bottom:8px">RESTORATION ASSESSMENT</div>
       <div style="font-size:12px;color:#3a3028;line-height:1.55">${esc(data.restorationReport)}</div>
-      <div style="font-size:10px;color:#8a7a6a;margin-top:8px;font-style:italic">Observations only — not a determination of restoration.</div>
+      <div style="font-size:10px;color:#8a7a6a;margin-top:8px;font-style:italic">Observations only. This is not a determination of restoration.</div>
     </div>`;
   })();
 
@@ -1268,7 +1268,7 @@
       Robograde is Robograder's condition assessment.
       It is not affiliated with any encapsulation grading service.
       Grades reflect the condition of the ${isCard ? 'card' : 'book'} at the time of assessment.
-      ${isCard ? 'Cards' : 'Books'} may change condition over time — always verify with current photos.
+      ${isCard ? 'Cards' : 'Books'} may change condition over time. Always verify with current photos.
     </footer>
   `);
 

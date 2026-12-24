@@ -316,7 +316,7 @@ export default async function handler(req, res) {
   if (!elig.eligible) {
     return sseError(400, {
       error: 'INELIGIBLE_BOOK',
-      message: 'Full Assessment requires a near-perfect grade (RG 9.5 / predicted 9.6+), an FMV of $100+ (tier ' + FULL_MIN_FMV_TIER + '), or a book on the high-value list. If your app is out of date, please update it and try again.'
+      message: 'Full Assessment requires a near-perfect grade (RG 9.5 / predicted 9.6+), or an FMV of $200+. If your app is out of date, please update it and try again.'
     });
   }
 
@@ -332,7 +332,7 @@ export default async function handler(req, res) {
   if (!initialAssessmentComplete || !deepAssessmentComplete) {
     return sseError(400, {
       error: 'INELIGIBLE_PREREQ',
-      message: 'Full Assessment unlocks only after both initial and Deep Assessments are complete.'
+      message: 'Full Assessment unlocks only after both Main and Deep Assessments are complete.'
     });
   }
 

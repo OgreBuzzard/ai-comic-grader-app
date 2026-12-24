@@ -971,7 +971,7 @@ CRITICAL — CENSUS USE IS INTERNAL ONLY: the census data above is a calibration
   // Predicted grade ceiling depends on assessment tier + image count.
   // VK status does NOT affect ceilings — it only affects which tiers unlock.
   const gradeCeiling = labelDetected
-    ? null  // slabbed: label grade is ceiling (handled in prompt)
+    ? null  // slabbed: no ceiling; the label is evidence, not a limit (SLAB_RULES, lib/main_tail.js)
     : (highGrade
         ? 9.6   // Deep Assessment
         : (photoCount >= 4 ? MAIN_PG_CEILING : MAIN_PG_CEILING_LOW));
@@ -2412,7 +2412,7 @@ GATE CHECK: this exact image set already passed the gate on the earlier assessme
     // every decent-looking book, including ones the Deep will drop to 8.5.
     // Requiring a clean defect list makes the mark mean what it says: we found
     // no reason this book should not go higher, and the next tier can confirm.
-    const _ceilDefects = Array.isArray(parsed.defects) ? parsed.defects : [];
+    const _ceilDefects = (parsed.roboGrade && Array.isArray(parsed.roboGrade.defects)) ? parsed.roboGrade.defects : [];   // v7.42: read parsed.defects, which is never filled
     const _hasRealDefect = _ceilDefects.some(d => {
       const sev = String((d && d.severity) || '').trim().toLowerCase();
       return sev === 'high' || sev === 'med' || sev === 'medium';

@@ -28,6 +28,11 @@ import { ROBOGRADE_VERSION } from '../lib/version.js';
 import { getAdminDb, verifyUidFromAuthHeader, applyCors } from '../lib/batch_common.js';
 import { lockoutResponse, recordGateStrike } from '../lib/strikes.js';
 
+// v7.42 (Matt): OFF until Basic is announced. Uncached is ~$0.053 a run; writing a 1-hour
+// entry nobody reads would be ~$0.097. TO TURN ON: set true, and put the cron
+// { "path": "/api/cachewarm?mode=warmbasic", "schedule": "*/15 * * * *" } back in vercel.json.
+// Then ~$0.012 a run plus ~$2 a month for the ping.
+export const BASIC_CACHE_ON = false;
 export const BASIC_DAILY_LIMIT = 5;   // Matt 2026-12-13: was 20; ~1.6¢ a grade on Sonnet adds up
 const DAY_MS = 24 * 3600 * 1000;
 
@@ -123,7 +128,7 @@ export default async function handler(req, res) {
     max_tokens: 4096,
     // v7.37: 1-hour entry, kept alive by /api/cachewarm?mode=warmbasic. Was the
     // default 5 minutes, which sparse free-tier traffic almost never hit.
-    system: [{ type: 'text', text: prompt.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+    system: [{ type: 'text', text: prompt.system, ...(BASIC_CACHE_ON ? { cache_control: { type: 'ephemeral', ttl: '1h' } } : {}) }],
     messages: [{ role: 'user', content: [
       ...images.slice(0, 2).map(toBlock),
       { type: 'text', text: prompt.userText },
