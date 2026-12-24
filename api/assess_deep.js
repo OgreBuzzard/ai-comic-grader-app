@@ -32,11 +32,12 @@
 // =============================================================================
 import { findPrintingCheck, runPrintingCheck, applyPrintingCheck } from '../lib/printing_checks.js';
 import { ROBOGRADE_VERSION, GRADING_EPOCH } from '../lib/version.js';
-import { PRIMARY_MODEL, ratesFor, costOf, gradingModelFor } from '../lib/model.js';
+import { PRIMARY_MODEL, MAIN_EFFORT, ratesFor, costOf, gradingModelFor } from '../lib/model.js';
 import { anthropicWithRetry } from '../lib/anthropic_retry.js';
 import { computeScoreCeilingPenalty, mergePhotograder, PHOTOGRADER_RUBRIC_CLOSEUP } from '../lib/photograder.js';
 import { enforceCgcGrade } from '../lib/grade_definitions.js';
-import { buildDeepPrefix, deepVariantName, applyDeepVariant, DEEP_TEST_VARIANTS } from '../lib/deep_prompt.js';
+import { buildDeepPrefix, deepVariantName, DEEP_FRESH_RULES, DEEP_TEST_VARIANTS } from '../lib/deep_prompt.js';
+import { buildMainPrefix } from '../lib/main_prompt.js';
 import { createHash as _deepCreateHash } from 'crypto';
 import { getAdminDb as getCreditDb, verifyUidFromAuthHeader } from '../lib/batch_common.js';
 import { reserveCredit, refundCredit, insufficientCreditsPayload } from '../lib/credits.js';
@@ -166,6 +167,9 @@ export default async function handler(req, res) {
   // before anything is charged or sent.
   const _dv = (req.body && req.body.deepVariant) || null;
   if (_dv && !DEEP_TEST_VARIANTS.includes(_dv)) return sseError(400, { error: 'unknown deepVariant ' + String(_dv).slice(0, 20) });
+  const _fresh = _dv === 'fresh' && !isRestoration;
+  const _mainPhotos = (req.body && Array.isArray(req.body.mainPhotos)) ? req.body.mainPhotos : [];   // back, interior, spine
+  if (_fresh && (_mainPhotos.length !== 3 || !frontCover)) return sseError(400, { error: 'deepVariant fresh needs frontCover and mainPhotos (back, interior, spine)' });
 
   if (!initialAssessment || typeof initialAssessment !== 'object') {
     return sseError(400, { error: 'initialAssessment required' });
@@ -374,7 +378,7 @@ export default async function handler(req, res) {
   // template across all four hasFrontCover x hasInteriorCovers combinations
   // before the swap; lib/deep_prompt_check.mjs re-checks the wiring.
   const _deepPrefix = buildDeepPrefix({ hasFrontCover, hasInteriorCovers });
-  const systemPrompt = (_dv ? applyDeepVariant(_deepPrefix, _dv) : _deepPrefix) + `§§CACHE_SPLIT§§INITIAL ASSESSMENT (${_dv ? 'a first draft — check it against your photos' : 'authoritative — preserve all fields unless the macros provide explicit reason to change'}):
+  const systemPrompt = _deepPrefix + `§§CACHE_SPLIT§§INITIAL ASSESSMENT (authoritative — preserve all fields unless the macros provide explicit reason to change):
 ${JSON.stringify({
   title: initialAssessment.title,
   issue: initialAssessment.issue,
@@ -394,8 +398,8 @@ ${JSON.stringify({
   }
 }, null, 2)}
 
-CGC TIER REFERENCE (${_dv ? 'the whole scale' : 'candidate ±1, focused on initial grade'}):
-${gradeTierContext(_dv ? null : initialGrade)}
+CGC TIER REFERENCE (candidate ±1, focused on initial grade):
+${gradeTierContext(initialGrade)}
 
 PAGE QUALITY SEVERITY — HARD RULE: any defect entry whose type is "Page quality" (or which describes page color, tanning designation, or paper tone) gets severity="" (empty string). Page quality is a descriptive observation, NOT a defect. Low/Med/High severity tags apply ONLY to actual defects.
 
@@ -588,7 +592,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
           // v7.34: -1 = NO grade-reference images at all, for the cost audit's A/B
           // (do the three bracket images earn their ~4,400 input tokens a Deep?).
           const _span = Number.isFinite(Number(_spanRaw)) ? Math.max(-1, Math.min(2, Number(_spanRaw))) : GRADE_REF_SPAN;
-          if (_span < 0) throw new Error('grade references off for this request');
+          if (_span < 0 || _fresh) throw new Error('grade references off for this request');
           const lo = Math.max(0, idx - _span), hi = Math.min(CGC_GRADE_SCALE.length - 1, idx + _span);
           const windowGrades = CGC_GRADE_SCALE.slice(lo, hi + 1);  // 2*_span+1, ascending
           const baseUrl = process.env.APP_URL || 'https://robograder.app';
@@ -845,6 +849,41 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
       } catch (e) {}
     }
 
+    if (_fresh) {
+      const _shape = activePrompt.slice(activePrompt.indexOf('PAGE QUALITY SEVERITY — HARD RULE'));
+      const _sub = (t, re, to) => { if (!re.test(t)) throw new Error('fresh: output shape changed, no match for ' + re); return t.replace(re, () => to); };
+      let _out = _shape;
+      _out = _sub(_out, /  "gradeRevisionReason": "<[^\n]*>",/, '  "gradeRevisionReason": "",');
+      _out = _sub(_out, /JSON shape \(same as initial assessment[^\n]*\):/, 'JSON shape:');
+      _out = _sub(_out, /  "deepAssessment": "<[^\n]*>",/, '  "deepAssessment": "<What the close-ups and inside covers show about this book, for its owner. MAX 3 sentences, 60 words. Name the defects that decide the grade and where they are. Never list what is absent or clean, never describe points or score math, and never write a grade number or grade name.>",');
+      _out = _sub(_out, /"backScore": [^,\n]+,/, '"backScore": 0,');
+      _out = _sub(_out, /"interiorScore": [^,\n]+,/, '"interiorScore": 0,');
+      _out = _sub(_out, /  • defects array: MAX 13 entries \(initial \+ new deep additions combined\)\./, '  • defects array: MAX 13 entries.');
+      _out = _sub(_out, /  • aiAssessment: OMIT this field entirely[^\n]*/, '  • aiAssessment: OMIT this field.');
+      _out = _sub(_out, /"grade": "revised CGC grade\./, '"grade": "CGC grade.');
+      const _notes = (Array.isArray(initialRG.defects) ? initialRG.defects : [])
+        .filter(d => d && !/^page quality/i.test(String(d.type || '')))
+        .map(d => '  - ' + [d.category, d.type, d.location, d.measurement].filter(Boolean).join(' · ')).join('\n');
+      const _img = (label, b) => [{ type: 'text', text: label }, b];
+      _antBody.output_config = { effort: MAIN_EFFORT };   // same prompt, same thinking as Main: raising it grades higher
+      const _pfx = { type: 'text', text: buildMainPrefix(null), cache_control: { type: 'ephemeral', ttl: '1h' } };
+      _antBody.system = [_pfx, { type: 'text', text: DEEP_FRESH_RULES }];
+      const [_bk, _in, _sp] = _mainPhotos.map(toImageBlock);
+      if (!_bk || !_in || !_sp || !frontCoverBlock) throw new Error('fresh: a main photo could not be read');
+      _antBody.messages = [{ role: 'user', content: [
+        ...(refCoverBlocks.length ? [{ type: 'text', text: 'CLEAN REFERENCE COPY of this exact issue, near-mint: FRONT' + (refCoverBlocks.length > 1 ? ', then BACK' : '') + '. It is not the book being graded. Any mark that is also on the reference is PRINTED ART, not a defect. Use it as CHECK 0 describes.' }, ...refCoverBlocks]
+          : cvCoverBlock ? [{ type: 'text', text: cvCoverNote }, cvCoverBlock] : []),
+        { type: 'text', text: 'THE BOOK BEING GRADED:' },
+        ..._img('FRONT COVER', frontCoverBlock), ..._img('BACK COVER', _bk), ..._img('INTERIOR', _in), ..._img('SPINE', _sp),
+        ...['TOP LEFT', 'TOP RIGHT', 'BOTTOM LEFT', 'BOTTOM RIGHT'].flatMap((n, i) => _img('CLOSE-UP, front cover, ' + n + ' corner', macroBlocks[i])),
+        ...(hasInteriorCovers ? [..._img('INSIDE FRONT COVER and first page', interiorCoverBlocks[0]), ..._img('LAST PAGE and INSIDE BACK COVER', interiorCoverBlocks[1])] : []),
+        { type: 'text', text: 'THE BOOK: ' + [initialAssessment.title, initialAssessment.issue ? '#' + initialAssessment.issue : '', initialAssessment.issueDate, initialAssessment.publisher, initialAssessment.printing].filter(Boolean).join(', ')
+          + '\nPAGE QUALITY (settled): ' + (initialAssessment.pageQuality || 'Off-White to White')
+          + '\n\nNOTES FROM AN EARLIER LOOK (unverified):\n' + (_notes || '  (none)') + '\n\n' + _out },
+        { type: 'text', text: 'Grade the book. Return the JSON.' },
+      ] }];
+    }
+
     let text;
     let _inputTokens = null, _outputTokens = null, _cacheReadInputTokens = null;
     let _cacheCreationInputTokens = null, _stopReason = null, _responseModel = null;
@@ -867,7 +906,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
               'Content-Type': 'application/json',
               'x-api-key': apiKey,
               'anthropic-version': '2023-06-01',
-              ...((DEEP_CACHE_ENABLED || _thoughts) ? { 'anthropic-beta': [DEEP_CACHE_ENABLED ? 'extended-cache-ttl-2025-04-11' : '', _thoughts ? 'thinking-display-titles-2026-12-01' : ''].filter(Boolean).join(',') } : {})
+              ...((DEEP_CACHE_ENABLED || _fresh || _thoughts) ? { 'anthropic-beta': [(DEEP_CACHE_ENABLED || _fresh) ? 'extended-cache-ttl-2025-04-11' : '', _thoughts ? 'thinking-display-titles-2026-12-01' : ''].filter(Boolean).join(',') } : {})
             },
             body: JSON.stringify(_antBody),
             signal: ctrl.signal
@@ -960,7 +999,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
               'Content-Type': 'application/json',
               'x-api-key': apiKey,
               'anthropic-version': '2023-06-01',
-              ...(DEEP_CACHE_ENABLED ? { 'anthropic-beta': 'extended-cache-ttl-2025-04-11' } : {})
+              ...((DEEP_CACHE_ENABLED || _fresh) ? { 'anthropic-beta': 'extended-cache-ttl-2025-04-11' } : {})
             },
             body: JSON.stringify(_antBody),
             signal: ctrl.signal
@@ -1105,7 +1144,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
 
     // Carry-forward enforcement: Back and Interior sub-scores must equal initial values.
     if (parsed.roboGrade) {
-      if (initialRG.backScore != null) parsed.roboGrade.backScore = initialRG.backScore;
+      if (initialRG.backScore != null && !_fresh) parsed.roboGrade.backScore = initialRG.backScore;   // 'fresh' sees the back cover
       // S22: Interior/PQ. No interior covers -> Interior frozen (no new interior
       // evidence). WITH interior covers, Deep may RARELY refine page quality from
       // the first/last interior-wrap pages (PHASE 2.5); keep PQ and Interior 1:1.
@@ -1114,7 +1153,12 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
         const k = String(pq || '').trim().toLowerCase();
         return (k in M) ? M[k] : null;
       };
-      if (!hasInteriorCovers) {
+      if (_fresh) {   // page quality is settled by Main; Interior follows it 1:1
+        parsed.pageQuality = initialAssessment.pageQuality || parsed.pageQuality;
+        parsed.roboGrade.pageQuality = initialRG.pageQuality || parsed.pageQuality;
+        const _pi = _pqToInterior(parsed.pageQuality);
+        parsed.roboGrade.interiorScore = _pi != null ? _pi : (initialRG.interiorScore != null ? initialRG.interiorScore : parsed.roboGrade.interiorScore);
+      } else if (!hasInteriorCovers) {
         if (initialRG.interiorScore != null) parsed.roboGrade.interiorScore = initialRG.interiorScore;
       } else {
         const _newPQ = String((parsed.roboGrade && parsed.roboGrade.pageQuality) || parsed.pageQuality || '').trim();
@@ -1195,7 +1239,8 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
       const _pqRefined = hasInteriorCovers
         && String((parsed.roboGrade && parsed.roboGrade.pageQuality) || '').trim().toLowerCase()
            !== String(initialRG.pageQuality || '').trim().toLowerCase();
-      const _explained = hasDeepAddition || _pqRefined || hasRevision || hasStatedComparison;
+      // 'fresh' never sees Main's grade, so it cannot know the grade fell, let alone say why.
+      const _explained = _fresh || hasDeepAddition || _pqRefined || hasRevision || hasStatedComparison;
       if (!_explained && initialRG && initialRG.score != null && parsed.roboGrade) {
         if ((Number(parsed.roboGrade.score) || 0) < Number(initialRG.score)) {
           parsed.roboGrade.score = initialRG.score;
