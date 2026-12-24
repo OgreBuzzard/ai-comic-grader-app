@@ -466,12 +466,13 @@ export default async function handler(req, res) {
   // no room to think, so output spend stays at zero. If the API rejects that
   // pairing the error surfaces here rather than silently costing anything.
   // ── mode:'warmbasic' — THE BASIC KEEP-WARM PING (v7.37, Matt 2026-12-23) ──
-  // Basic sends a ~22,000-token system prompt on Sonnet. It always carried a
-  // cache_control, but with the default 5-minute TTL and no ping: free-tier traffic
-  // is sparse, so nearly every Basic arrived to an EXPIRED entry and paid a 1.25x
-  // WRITE (~$0.064 a call, measured in the Studio's cold calls) instead of a read
-  // (~$0.010). api/assess_basic.js now writes a 1-hour entry, and this ping reads it
-  // every ~45 minutes so it never expires. The request shape is COPIED from
+  // Basic sends a 22,045-token system prompt on Sonnet. It always carried a
+  // cache_control, but with no ttl, which means the default 5 minutes, and no ping.
+  // MEASURED (basic_2026-12-12.csv and the 2026-12-22 Studio round): a warm call is
+  // $0.012, a call that writes the 5-minute entry is $0.064. With no caching at all it
+  // would be ~$0.053. How often real users would have landed cold is NOT measured: the
+  // 2026-12-20 export holds no Basic items. api/assess_basic.js now writes a 1-hour
+  // entry and this ping reads it every ~45 minutes so it does not expire. The request shape is COPIED from
   // assess_basic.js: same model, same single system block, same output_config, no
   // thinking. Gated on its own last ping like warmdeep. ~$0.002 a ping, ~$2 a month.
   if (mode === 'warmbasic') {

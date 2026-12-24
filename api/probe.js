@@ -199,7 +199,7 @@ export default async function handler(req, res) {
     const body = _bp ? {
       model: useModel,
       max_tokens: maxTokens,
-      system: [{ type: 'text', text: _bp.system, cache_control: { type: 'ephemeral' } }],
+      system: [{ type: 'text', text: _bp.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],   // v7.39: same 1-hour entry as api/assess_basic.js
       messages: [ { role: 'user', content: [ ...imgs.map(block), { type: 'text', text: _bp.userText } ] } ]
     } : {
       model: useModel,
@@ -221,7 +221,7 @@ export default async function handler(req, res) {
       r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01',
-                   'anthropic-beta': 'thinking-display-titles-2026-12-01' },
+                   'anthropic-beta': 'thinking-display-titles-2026-12-01' + (_bp ? ',extended-cache-ttl-2025-04-11' : '') },
         body: JSON.stringify(body)
       });
       if (!r.ok) { j = await r.json().catch(() => ({})); }
@@ -250,7 +250,8 @@ export default async function handler(req, res) {
     } else {
       r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01',
+                   ...(_bp ? { 'anthropic-beta': 'extended-cache-ttl-2025-04-11' } : {}) },
         body: JSON.stringify(body)
       });
       j = await r.json();
@@ -277,7 +278,7 @@ export default async function handler(req, res) {
     // after this and Vercel freezes the instance mid-write. See
     // lib/credits.js logCreditEvent.
     const _ms = Date.now() - t0;
-    const _cost = costOf(j.usage || {}, useModel, question === 'basic' ? '5m' : null);
+    const _cost = costOf(j.usage || {}, useModel, question === 'basic' ? '1h' : null);
     await (async () => {
       try {
         const db = await getAdminDb();

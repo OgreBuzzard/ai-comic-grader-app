@@ -1247,7 +1247,17 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
         _v2 = { prefix: _sp[0], static: (_hasRubric ? PHOTOGRADER_RUBRIC_MAIN + '\n\n' : '') + _tail.slice(_k), variable: _var.replace(/\n{3,}/g, '\n\n').trim() };
       }
     }
-    _diag.mainLayout = _v2 ? 'v2' : 'v1';
+    // ── v7.40 MAIN LAYOUT v3: v2's saving with v1's prompt, word for word ────
+    // The per-book lines in the tail (identity, slab, census, book notes) are all
+    // EMPTY on an ordinary first scan of a raw book, and the ceilings are the same
+    // for every 4-photo scan. So on that path the whole tail, and the page-quality
+    // image right after it, are already byte-identical from book to book. Nothing
+    // has to move: v3 only adds a cache breakpoint after that image. The model
+    // receives exactly what v1 sends, in the same order. Any scan that does carry
+    // per-book lines stays on v1.
+    const _v3 = !!(req.body && req.body.mainLayout === 'v3') && _cacheOn
+      && !_ki && !labelDetected && !highGrade && !censusBlock && !notesBlock && !referenceImageBlock;
+    _diag.mainLayout = _v2 ? 'v2' : _v3 ? 'v3' : 'v1';
     const _antBody = {
       model: _activeModel,
       // S15 May 29: explicitly set effort=medium via output_config. Opus 4.8's
@@ -1293,7 +1303,7 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
           return [{ type: 'text', text: _v2.prefix, cache_control: _cacheCtl },
                   { type: 'text', text: _v2.static, ...(_pqBlocks.length ? {} : { cache_control: _cacheCtl }) }];
         }
-        const _sp = _activePrompt.split('§§CACHE_SPLIT§§'); if (!_cacheOn) return _sp.join(''); return [{ type: 'text', text: _sp[0], cache_control: _cacheCtl }, { type: 'text', text: _sp[1] || '' }]; })(),
+        const _sp = _activePrompt.split('§§CACHE_SPLIT§§'); if (!_cacheOn) return _sp.join(''); return [{ type: 'text', text: _sp[0], cache_control: _cacheCtl }, { type: 'text', text: _sp[1] || '', ...((_v3 && !_pqBlocks.length) ? { cache_control: _cacheCtl } : {}) }]; })(),
       messages: [{
         role: 'user',
         content: [
@@ -1309,7 +1319,7 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
               referenceBackImageBlock
             ] : [])
           ] : []),
-          ...(!_v2 ? _pqBlocks : []),
+          ...(!_v2 ? _pqBlocks.map((b, i, arr) => (_v3 && i === arr.length - 1) ? { ...b, cache_control: _cacheCtl } : b) : []),
           ...(highGrade && imageBlocks.length >= 8 ? [
             { type: 'text', text: 'STANDARD ASSESSMENT PHOTOS (1-4): front cover, back cover, interior/page quality, raking light / spine.' },
             ...imageBlocks.slice(0, 4),
@@ -1322,6 +1332,17 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
         ]
       }]
     };
+
+    // v7.40: a fingerprint of every word and image sent, in order, ignoring cache
+    // markers. Two layouts with the same fingerprint gave the model the same thing.
+    try {
+      const { createHash } = await import('crypto');
+      const _h = createHash('sha256');
+      const _sys = _antBody.system;
+      _h.update(typeof _sys === 'string' ? _sys : _sys.map(b => b.text).join(''));
+      for (const b of _antBody.messages[0].content) _h.update('|' + b.type + '|' + (b.type === 'text' ? b.text : (b.source && b.source.data) || ''));
+      _diag.promptSha = _h.digest('hex').slice(0, 16);
+    } catch (e) {}
 
     // ── S22: BATCH-ONLY second cache breakpoint, on the last user image ─────
     // Every ordinary assessment is untouched: this runs only when the batch
