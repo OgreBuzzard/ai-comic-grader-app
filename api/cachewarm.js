@@ -73,6 +73,8 @@ import process from 'node:process';
 import { PRIMARY_MODEL, costOf } from '../lib/model.js';
 import { ROBOGRADE_VERSION } from '../lib/version.js';
 import { buildMainPrefix } from '../lib/main_prompt.js';
+import { standardMainTail, PQ_PSA_TEXT } from '../lib/main_tail.js';
+import { MAIN_EFFORT } from '../lib/model.js';
 import { buildBasicPrompt } from '../lib/basic_prompt.js';
 import { BASIC_MODEL } from '../lib/model.js';
 import { buildDeepPrefix, deepVariantFlags, DEEP_VARIANTS } from '../lib/deep_prompt.js';
@@ -756,6 +758,17 @@ export default async function handler(req, res) {
     const _ttlW = (ttl === '5m' || _cfg.ttl === '5m') ? '5m' : '1h';
     const _ctlW = _ttlW === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
     const _betaW = _ttlW === '1h' ? { 'anthropic-beta': 'extended-cache-ttl-2025-04-11' } : {};
+    // The page-quality image api/assess.js sends. Not reachable: warm the prefix alone, as before.
+    let _pqW = null;
+    // A cron can arrive on a protected deployment host, so the public one is tried too.
+    for (const _h of [req.headers && req.headers.host, 'robograder.app']) {
+      if (_pqW || !_h) continue;
+      try {
+        const _r = await fetch('https://' + _h + '/Grade_Reference/pq_psa.jpg');
+        const _b = _r.ok ? Buffer.from(await _r.arrayBuffer()) : null;
+        if (_b && _b[0] === 0xff && _b[1] === 0xd8) _pqW = _b.toString('base64');
+      } catch {}
+    }
     const t0w = Date.now();
     try {
       const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -786,9 +799,16 @@ export default async function handler(req, res) {
           // and this change was beside the point.
           system: [
             { type: 'text', text: prefix, cache_control: _ctlW },
-            { type: 'text', text: '.' }
+            { type: 'text', text: _pqW ? standardMainTail() : '.' }
           ],
-          messages: [{ role: 'user', content: [{ type: 'text', text: 'ok' }] }]
+          // v7.41, layout v3: the same page-quality reference, with the same breakpoint, as
+          // an ordinary first scan. thinking and effort are copied because this breakpoint
+          // sits in the messages, and those settings are part of what must match there.
+          ...(_pqW ? { thinking: { type: 'adaptive' }, output_config: { effort: MAIN_EFFORT } } : {}),
+          messages: [{ role: 'user', content: [
+            ...(_pqW ? [{ type: 'text', text: PQ_PSA_TEXT },
+                        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: _pqW }, cache_control: _ctlW }] : []),
+            { type: 'text', text: 'ok' }] }]
         })
       });
       const j = await r.json();

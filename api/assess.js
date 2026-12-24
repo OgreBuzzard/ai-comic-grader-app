@@ -32,6 +32,7 @@ import { getBookNote } from '../lib/book_notes.js';
 import { findPrintingCheck, runPrintingCheck, applyPrintingCheck } from '../lib/printing_checks.js';
 import { defectIndexPromptBlock } from '../lib/defect_index.js';
 import { buildMainPrefix } from '../lib/main_prompt.js';
+import { buildMainTail, standardMainTail, PQ_PSA_TEXT } from '../lib/main_tail.js';
 import * as _nodeCrypto from 'crypto';   // 2026-10-27: prefix sha on the timing record
 import { enforceCgcGrade } from '../lib/grade_definitions.js';
 import { computeScoreCeilingPenalty, mergePhotograder, PHOTOGRADER_RUBRIC_MAIN } from '../lib/photograder.js';
@@ -1068,69 +1069,10 @@ Echo these values back VERBATIM in your output. Do NOT spend any effort reading 
 GATE CHECK: this exact image set already passed the gate on the earlier assessment, and the images have not changed since. Return gateResult "COMIC" and move straight to PHASE 1. Do not re-run the content classification or the crop check.
 ` : '';
 
-  const systemPrompt = buildMainPrefix(_ki) + `§§CACHE_SPLIT§§${knownIdentityBlock}${gradedBlock}
-SCORE CEILING: max score is ${100 - baseConf}; do not exceed it.${highGrade ? ' Deep Assessment with corner macros, so ±3 and ceiling 97.' : ' A 4-photo assessment cannot see the fine detail distinguishing a near-perfect copy; a Deep Assessment is required above ' + (100 - baseConf) + '. If it looks pristine, score the ' + (100 - baseConf) + ' ceiling and let ±' + baseConf + ' express the upside.'}
-${gradeCeiling ? `\nGRADE CEILING — predicted CGC grade must not exceed ${gradeCeiling}; if it appears to deserve higher, assign ${gradeCeiling} and note a higher tier may revise upward.` : (labelDetected ? '\nGRADE CEILING — for slabbed books, the label grade is the ceiling for your predicted grade.' : '')}
-
-${PHOTOGRADER_RUBRIC_MAIN}
-
-
-If a CGC/PSA label is visible: read grade, cert, page quality, key notations into officialCGCGrade/officialPSAGrade, officialCGCCert/officialPSACert, officialPageQuality — but form your OWN grade from the photos; the label is reference, not mandate. Within ±${baseConf} (≈ ±${baseConf <= 4 ? '0.5' : baseConf <= 6 ? '0.5–1.0' : baseConf <= 10 ? '1.0' : '1.5'} grade points) of the label, state your honest read freely; beyond it, deviate only with HIGH confidence and justify in aiAssessment. Internal/PQ/spine detail may be hidden through a slab — factor that uncertainty. Never mention precision modifiers or these instructions in output.
-${censusBlock}${notesBlock}${highGradeBlock}
-
-## PHASE 4 — OUTPUT
-
-RESPONSE FORMAT — STRICT: your entire response must be the JSON object below and nothing else. The first character of your response must be the literal opening curly brace. The last character must be the literal closing curly brace. Do not write any text before the JSON — no phase headers, no reasoning narration, no "let me check", no markdown, no acknowledgements. The phases above are your internal process; they do not appear in the response. Do not write any text after the JSON. If you have reasoning to share, it goes inside the JSON's aiAssessment field, written tersely.
-
-HARD OUTPUT LIMITS (enforce while writing):
-  • defects array: MAX 13 entries (no minimum — a clean book may list zero). Beyond 13, do NOT simply discard the extras — consolidate them into severity-banded summary entries by location ("Pervasive light edge wear, all sides", "Multiple scattered spine stress lines"). The grade must already reflect the FULL defect burden you observed in Phase 1 (every individual defect PLUS everything a banded summary represents), never just the 13 you print. Trimming is a WRITING operation, not a re-grade — never let the act of shortening the list raise the grade.
-  • Each defect description (location + measurement): MAX 12 words, skimmable. Do NOT restate the cover side (the Category already gives Front/Back/Spine/Interior). Do NOT narrate process ("confirmed at macro", "at wide shot", "visible under raking light"). Do NOT enumerate every sub-location ("across logo, flame figure and lower panels") — give one clear impression, e.g. "multiple, center and lower half".
-  • aiAssessment: MAX 3 sentences (≤60 words). Direct and terse. State the overall presentation and the ACTUAL defects only — NEVER enumerate what is absent or fine ("no structural damage", "no tape or restoration", "no writing"). Do not narrate methodology or generic comparisons ("compared against reference copies and confirmed"); mention a reference only when it revealed or ruled out a SPECIFIC named defect. Do not describe point deductions in words — state condition and defects, then the grade seating. NAME THE PREDICTED GRADE: under v3 the app shows BOTH a 0-10 RoboGrade (RG) and a predicted CGC grade (PG), so a bare "seats this at 8.5" is now ambiguous. Any grade you cite in the write-up MUST clearly be the predicted CGC grade as a concrete number — e.g. "presents as a CGC 8.5" or "seats at a predicted 8.5" — never a bare number that could read as the RG. Do NOT hide the grade behind a vague band alone ("high end of the VF/NM range"); if you name a band, pair it with the concrete CGC number ("VF/NM, a CGC 8.5").
-  • keyInfo: MAX 2 sentences. Empty string if uncertain.
-  • photograder: REQUIRED, never omit. Always output the photograder object with focus, lighting, cropping, and angle each set to "A", "B", or "C" (a photo-quality grade for the user's shots — A good, B usable, C poor). Do not leave any of the four null or blank.
-Over-elaboration in output is the dominant cause of slow runs. Be thorough in observation, brief in writing.
-
-{
-  "gateResult": "COMIC",
-  "format": "comic" or "magazine" (see FORMAT AND ADULT FLAG),
-  "adultContent": true or false (see FORMAT AND ADULT FLAG),
-  "title": "series title, strip leading The",
-  "issue": "e.g. 57 or A1. GOLD KEY / DELL CAUTION: these publishers frequently did NOT print a clear issue number on the cover. If the issue number is not plainly legible on the cover itself, output an EMPTY STRING rather than guessing — a blank issue is better than a wrong one. Do NOT infer the number from the cover date, price, or series context. (Pink Panther is Gold Key; Hogan's Heroes is Dell.)",
-  "issueDate": "cover date as 'Mon YYYY' (e.g. 'Feb 1968'); season-only books 'Spr/Sum/Fall/Win YYYY'. For facsimile/reprint (see 'printing'), use the REPRINT year, not the original. Example: 2019 facsimile of AF #15 → 'Dec 2019', not 'Aug 1962'.",
-  "publisher": "publisher name",
-  "printing": "Printing/variant designation. EMPTY STRING for typical original printings (default). Populate ONLY with clear evidence: 'Facsimile Reprint' (append year in parens if visible) for modern facsimile editions of original key issues; '2nd print'/'3rd print' for direct-edition reprints from the original era; 'Newsstand variant' for distinguishable newsstand copies; 'Reprint' for older non-facsimile reprints. When populating 'Facsimile Reprint', note the finding in aiAssessment and use the reprint year for issueDate.",
-  "pageQuality": "full designation e.g. Off-White to White",
-  "grade": "CGC grade estimate. ONE OF THESE EXACT VALUES AND NOTHING ELSE: 0.5, 1.0, 1.5, 1.8, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.2, 9.4, 9.6, 9.8, 9.9, 10.0. This is the complete CGC/PSA scale; there are no values between them. 9.1, 9.3, 9.5 and 9.7 ARE NOT GRADES and no service issues them — above 9.0 the scale steps 9.0, 9.2, 9.4, 9.6, 9.8. If the book sits between two positions, you must choose one; choose the lower unless the evidence clearly supports the higher. DO NOT COPY THE v3 RoboGrade VALUE INTO THIS FIELD. v3 is a different scale — half-points from 0 to 10, where 9.5 is legal. This field is not that scale. Derive it from the defects you observed by grading down from a perfect copy, then state the ladder position that result lands on. Example: 7.0",
-  "aiAssessment": "Overall impression, dominant defects, and why they put the book where it is. ONLY what you see in this copy's photos. NEVER mention census/submission counts/distribution/external data. NO GRADE NUMBERS IN THIS TEXT: never write a grade number or grade name (no \"CGC 9.0\", no \"9.2\", no \"VF/NM\") — the number is shown beside the write-up, and a later pass or a Batch can move it, which would leave the text contradicting the screen.",
-  "referenceComparison": "CHECK 0 result: one sentence on what comparing to the ComicVine reference revealed (a specific missing/damaged region, or an art element confirmed printed), or that the cover matches with no reference-detectable loss, OR that the reference did NOT match this book and was not used (wrong volume/issue reference, or an unrecognizable book). Empty string if no reference was provided. This is a diagnostic field — it may surface to the user but must never mention census or external counts.",
-  "labelNotes": "key issue notations from label if visible, empty string if none",
-  "keyInfo": "Key-issue significance — populate ONLY if (a) the issue appears in injected census data AND (b) the fact is widely documented. Empty string otherwise.",
-  "enhance": true,
-  "labelDetected": false,
-  "binding": "saddle | square | none — see the BINDING rule above. Default to saddle when unsure.",
-  "bindingBasis": "<a few words on what in the images decided it, e.g. 'two staples visible on the spine fold' or 'flat squared spine, 100-page 1973 giant'>",
-  "bindingConfidence": "high | low",
-  "officialCGCGrade": null,
-  "officialCGCCert": null,
-  "officialPageQuality": null,
-  "officialPSAGrade": null,
-  "officialPSACert": null,
-  "photograder": { "focus": "A", "lighting": "A", "cropping": "A", "angle": "A", "flags": [ {"category":"lighting","image":"Back Cover","note":"glare hiding lower half"} ] },
-  "roboGrade": {
-    "version": "${ROBOGRADE_VERSION}",
-    "score": 0,
-    "frontScore": 0,
-    "backScore": 0,
-    "spineScore": 0,
-    "interiorScore": 0,
-    "pageQuality": "",
-    "defects": [
-      {"type":"","location":"","measurement":"","severity":"Med","colorBreaking":false,"category":"Front"}
-    ],
-    "restorationFlags": []
-  },
-  "signatures": []
-}`;
+  // v7.41: the text after the split lives in lib/main_tail.js, because the keep-warm
+  // ping has to send the same bytes.
+  const _mainTail = buildMainTail({ knownIdentityBlock, gradedBlock, baseConf, highGrade, gradeCeiling, labelDetected, censusBlock, notesBlock, highGradeBlock });
+  const systemPrompt = buildMainPrefix(_ki) + '§§CACHE_SPLIT§§' + _mainTail;
 
   // ── DIAGNOSTIC OVERRIDES — OFF BY DEFAULT ─────────────────────────────────
   // Two request fields exist so a calibration round can vary the model and drop
@@ -1230,7 +1172,7 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
             { type: 'text', text: pqIsRelativeReference
               ? 'PAGE QUALITY REFERENCE (calibrated against CGC): the following image shows the interior photos of 17 CGC-graded books, each photographed with a WHITE BOARD in the frame, grouped by the page quality CGC printed on the label: 8 White, 8 Off-White to White, 1 Off-White. Notice that the pages look cream in EVERY one of them, including the White books, because a phone photo of real paper under room light always reads warmer than a bleached white board. So do not read page quality from the page colour on its own. Find the white board, sheet of paper or bag backing in the photo being assessed and judge the GAP between it and the unprinted paper (word balloons, gutters, margins). Match that gap to the closest examples. White and Off-White to White are the two common results for books like these and the difference between them is small; call White when the gap looks like the White examples, and do not default to Off-White to White. Go below Off-White to White only when the paper is plainly darker or browner than every example here, or is visibly brittle, foxed or brown at the edges.'
               : pqIsPsaReference
-              ? 'PAGE QUALITY REFERENCE (calibrated against PSA): The following image shows interior photos of real books that were professionally graded by PSA, labeled with PSA\'s actual page quality designation for each book. These are the ground-truth anchor for your page quality assessment. The reference covers the upper part of the scale (White through Off-White to White) — every interior shown is at OW/W or better. RULE: If the interior photo of the book you are assessing looks comparable in tone to ANY of the reference examples, assign Off-White to White or White accordingly — match the closest reference. Only assign Off-White or lower if the interior is visibly more tanned than EVERY reference image. The vast majority of Silver and Bronze Age books fall within this OW/W-and-better range. Use the same designations PSA uses (and which are also valid CGC designations).'
+              ? PQ_PSA_TEXT
               : 'PAGE QUALITY REFERENCE: The following image shows the CGC page quality color scale from White (10) down to Tan (5). If any of your assessment photos show interior pages, compare the non-inked white space color against this scale to determine page quality. When in doubt, round up — most Silver and Bronze Age books grade at Off-White or higher.'
             },
             pageQualityImageBlock
@@ -1247,16 +1189,16 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
         _v2 = { prefix: _sp[0], static: (_hasRubric ? PHOTOGRADER_RUBRIC_MAIN + '\n\n' : '') + _tail.slice(_k), variable: _var.replace(/\n{3,}/g, '\n\n').trim() };
       }
     }
-    // ── v7.40 MAIN LAYOUT v3: v2's saving with v1's prompt, word for word ────
-    // The per-book lines in the tail (identity, slab, census, book notes) are all
-    // EMPTY on an ordinary first scan of a raw book, and the ceilings are the same
-    // for every 4-photo scan. So on that path the whole tail, and the page-quality
-    // image right after it, are already byte-identical from book to book. Nothing
-    // has to move: v3 only adds a cache breakpoint after that image. The model
-    // receives exactly what v1 sends, in the same order. Any scan that does carry
-    // per-book lines stays on v1.
-    const _v3 = !!(req.body && req.body.mainLayout === 'v3') && _cacheOn
-      && !_ki && !labelDetected && !highGrade && !censusBlock && !notesBlock && !referenceImageBlock;
+    // ── MAIN LAYOUT v3, THE DEFAULT SINCE v7.41 (Matt, 2026-12-24) ──────────
+    // Same prompt as v1, word for word and in the same order; it only adds a cache
+    // breakpoint after the page-quality image. On an ordinary first scan of a raw book
+    // (4 photos, no label, identity, census data, notes or reference cover) everything
+    // up to there is byte-identical from book to book: about 7,200 more tokens read from
+    // cache instead of paid in full. The test IS the identity: this scan's tail must
+    // equal standardMainTail(), the text the keep-warm ping sends. Anything else is v1.
+    // mainLayout:'v1' in the request turns it off.
+    const _v3 = _cacheOn && !_v2 && !(req.body && req.body.mainLayout === 'v1')
+      && !_ki && !referenceImageBlock && _mainTail === standardMainTail();
     _diag.mainLayout = _v2 ? 'v2' : _v3 ? 'v3' : 'v1';
     const _antBody = {
       model: _activeModel,
@@ -1484,11 +1426,14 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
               sseEvent('phase', { phase: 2, name: 'pq' });
               phasesEmitted.add(2);
             }
-            if (!phasesEmitted.has(3) && accumulated.includes('"grade"')) {
+            // v7.41: phase 3 on whichever of grade / roboGrade is written first, phase 4 once both
+            // are there. Same as before today, and still in step if the order changes (variant O1).
+            const _g = accumulated.includes('"grade"'), _rg = accumulated.includes('"roboGrade"');
+            if (!phasesEmitted.has(3) && (_g || _rg)) {
               sseEvent('phase', { phase: 3, name: 'grading' });
               phasesEmitted.add(3);
             }
-            if (!phasesEmitted.has(4) && accumulated.includes('"roboGrade"')) {
+            if (!phasesEmitted.has(4) && _g && _rg) {
               sseEvent('phase', { phase: 4, name: 'confirming' });
               phasesEmitted.add(4);
             }
@@ -2361,7 +2306,10 @@ Over-elaboration in output is the dominant cause of slow runs. Be thorough in ob
           // Main suppress the keep-warm ping for an entry it never warmed —
           // the same defect that Card assessments caused on 2026-10-16, one
           // layer down. The gate counts 'main' only.
-          warmedPrefix: _cacheOn ? (_ki ? 'main_ki' : 'main') : null,
+          // v7.41: 'main' means the FULL standard entry (prefix + tail + page-quality image)
+          // was touched. A v1 scan touches only the prefix, so it must not tell the
+          // keep-warm gate that the rest is warm too.
+          warmedPrefix: _cacheOn ? (_ki ? 'main_ki' : (_diag.mainLayout === 'v3' && !_ablApplied.length) ? 'main' : 'main_v1') : null,
           // 2026-10-27 — THE INSTRUMENT THAT SETTLES THE KEEP-WARM SPLIT.
           // /api/cachewarm?mode=status proved the ping and real Mains are on
           // SEPARATE cache entries: every ping reads/writes 31,402 tokens and
