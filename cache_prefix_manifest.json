@@ -1,6 +1,6 @@
 {
   "note": "Written by check-cache-prefix.mjs. Do not hand-edit. A change here means the cached prompt prefix changed and the keep-warm ping has been re-verified against it.",
-  "updatedAt": "2026-12-24T07:53:55.089Z",
+  "updatedAt": "2026-12-24T08:26:59.245Z",
   "gradingEpoch": "7.42",
   "prefixes": {
     "main": "8ee15b435f34b0d5",
