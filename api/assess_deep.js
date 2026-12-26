@@ -36,8 +36,9 @@ import { PRIMARY_MODEL, MAIN_EFFORT, ratesFor, costOf, gradingModelFor } from '.
 import { anthropicWithRetry } from '../lib/anthropic_retry.js';
 import { computeScoreCeilingPenalty, mergePhotograder, PHOTOGRADER_RUBRIC_CLOSEUP } from '../lib/photograder.js';
 import { enforceCgcGrade } from '../lib/grade_definitions.js';
-import { buildDeepPrefix, deepVariantName, DEEP_REVIEW_RULES, DEEP_TEST_VARIANTS, reviewList, mergeReview } from '../lib/deep_prompt.js';
+import { buildDeepPrefix, deepVariantName, DEEP_REVIEW_RULES, DEEP_VARIANTS_ALLOWED, reviewList, mergeReview } from '../lib/deep_prompt.js';
 import { buildMainPrefix } from '../lib/main_prompt.js';
+import { cutFoldStrip } from '../lib/fold_strip.js';
 import { createHash as _deepCreateHash } from 'crypto';
 import { getAdminDb as getCreditDb, verifyUidFromAuthHeader } from '../lib/batch_common.js';
 import { reserveCredit, refundCredit, insufficientCreditsPayload } from '../lib/credits.js';
@@ -163,13 +164,18 @@ export default async function handler(req, res) {
   const DEEP_MODEL = gradingModelFor(req.body);
 
   const isRestoration = mode === 'restoration';
-  // v7.42: a test arm of the Deep prompt (lib/deep_prompt.js). Unknown ids are refused
-  // before anything is charged or sent.
+  // v7.48: WHICH DEEP. The review is the Deep for every raw book that has what it needs;
+  // slabs, and books with no usable defect list, get the older 'classic' prompt. A
+  // calibration round may name one. Unknown ids are refused before anything is charged.
   const _dv = (req.body && req.body.deepVariant) || null;
-  if (_dv && !DEEP_TEST_VARIANTS.includes(_dv)) return sseError(400, { error: 'unknown deepVariant ' + String(_dv).slice(0, 20) });
-  const _review = _dv === 'review' && !isRestoration;
-  // Enlarged strips of the fold, cut from the two inside-cover photos by the client.
-  const _foldStrips = (_review && Array.isArray(req.body.foldStrips) && req.body.foldStrips.length === 2) ? req.body.foldStrips.map(toImageBlock) : [];
+  if (_dv && !DEEP_VARIANTS_ALLOWED.includes(_dv)) return sseError(400, { error: 'unknown deepVariant ' + String(_dv).slice(0, 20) });
+  const _canReview = !isRestoration && !!frontCover && !!toImageBlock(frontCover) && Array.isArray(interiorCovers) && interiorCovers.length === 2
+    && !!initialAssessment && typeof initialAssessment === 'object' && !initialAssessment.labelDetected && (() => {
+      const rg = initialAssessment.roboGrade || {};
+      // No list on a book that is not near-perfect means the list was lost, not that it is clean.
+      return Array.isArray(rg.defects) && (reviewList(rg.defects).length > 0 || parseFloat(initialAssessment.grade) >= 9.2);
+    })();
+  const _review = !isRestoration && (_dv === 'review' || (_dv !== 'classic' && _canReview));
   if (_review && (!frontCover || !Array.isArray(interiorCovers) || interiorCovers.length !== 2)) return sseError(400, { error: 'deepVariant review needs frontCover and two interiorCovers' });
 
   if (!initialAssessment || typeof initialAssessment !== 'object') {
@@ -729,7 +735,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
     // production rather than from reading the template.
     const _deepCacheCfg = await readDeepCachingCfg();
     const DEEP_CACHE_ENABLED =
-      ((req.body && req.body.cacheProfile) === 'batch') || _deepCacheCfg.deepOn;
+      (req.body && req.body.cacheProfile) === 'batch';   // v7.48: the review reads Main's entry; 'classic' is rare now and no longer kept warm
     const _deepTtl = _deepCacheCfg.ttl;
     const _deepCacheCtl = _deepTtl === '5m'
       ? { type: 'ephemeral' }
@@ -838,7 +844,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
     // 8,817 tokens at the 0.25x premium is about $0.03 on a $0.134 call.
     // So the breakpoint is set only for a batch pass, where four later passes
     // read it back. A single Deep lets those images bill at base rate.
-    if (DEEP_CACHE_ENABLED && _isBatchPass) {
+    if (DEEP_CACHE_ENABLED && _isBatchPass && !_review) {
       try {
         const _lastInvariant =
           (refCoverBlocks.length ? refCoverBlocks[refCoverBlocks.length - 1] : null) ||
@@ -851,6 +857,9 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
     }
 
     if (_review) {
+      // Enlarged strips of the fold, cut from the two inside-cover photos (lib/fold_strip.js).
+      const _stripT0 = Date.now(), _foldStrips = interiorCoverBlocks.map(cutFoldStrip);
+      phaseTimings.foldStripMs = Date.now() - _stripT0; phaseTimings.foldStrips = _foldStrips.filter(Boolean).length;
       const _list = reviewList(initialRG.defects).map((d, i) => `  ${i + 1}. ` + [d.category, d.type, d.location, d.measurement, d.severity || 'note only'].filter(Boolean).join(' · ')).join('\n');
       const _img = (label, b) => [{ type: 'text', text: label }, b];
       _antBody.output_config = { effort: MAIN_EFFORT };   // same rules, same thinking as Main: raising it grades higher
@@ -868,8 +877,10 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
         ...(_foldStrips[1] ? _img('ENLARGED STRIP of the fold in the photo above, top to bottom', _foldStrips[1]) : []),
         { type: 'text', text: 'THE BOOK: ' + [initialAssessment.title, initialAssessment.issue ? '#' + initialAssessment.issue : '', initialAssessment.issueDate, initialAssessment.publisher, initialAssessment.printing].filter(Boolean).join(', ')
           + '\nPAGE QUALITY (settled): ' + (initialAssessment.pageQuality || 'Off-White to White')
-          + '\n\nTHE DEFECT LIST FROM THE FIRST PASS:\n' + (_list || '  (no defects found)') + '\n\nReview it. Return the JSON.' },
+          + '\n\nTHE DEFECT LIST FROM THE FIRST PASS:\n' + (_list || '  (no defects found)') + '\n\nReview it.' + (BATCH_TERSE ? ' This is a repeat scoring pass: "deepAssessment" must be an empty string.' : '') + ' Return the JSON.' },
       ] }];
+      // A Batch sends the same photos five times: cache them once. A single Deep never reads them back.
+      if (_isBatchPass) { const _imgs = _antBody.messages[0].content.filter(b => b && b.type === 'image'); _imgs[_imgs.length - 1].cache_control = _deepCacheCtl; }
     }
 
     let text;
@@ -941,13 +952,13 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
             }
             accumulated += chunk;
             // Field markers: same scan as standard assess.js
-            if (!phasesEmitted.has(2) && accumulated.includes('"pageQuality"')) {
+            if (!phasesEmitted.has(2) && accumulated.includes(_review ? '"remove"' : '"pageQuality"')) {
               sseEvent('phase', { phase: 2, name: 'pq' }); phasesEmitted.add(2);
             }
-            if (!phasesEmitted.has(3) && accumulated.includes('"grade"')) {
+            if (!phasesEmitted.has(3) && accumulated.includes(_review ? '"pageQuality"' : '"grade"')) {
               sseEvent('phase', { phase: 3, name: 'grading' }); phasesEmitted.add(3);
             }
-            if (!phasesEmitted.has(4) && accumulated.includes('"roboGrade"')) {
+            if (!phasesEmitted.has(4) && accumulated.includes(_review ? '"deepAssessment"' : '"roboGrade"')) {
               sseEvent('phase', { phase: 4, name: 'confirming' }); phasesEmitted.add(4);
             }
           } else if (t === 'content_block_delta' && parsedEvt.delta && parsedEvt.delta.type === 'thinking_delta') {
@@ -1252,7 +1263,9 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
       const _initDefN = Array.isArray(initialRG.defects) ? initialRG.defects.length : null;
       const _newDefN = Array.isArray(parsed.roboGrade && parsed.roboGrade.defects) ? parsed.roboGrade.defects.length : null;
       const _defectsUnchanged = (_initDefN != null && _newDefN != null && _newDefN >= _initDefN);
-      if (_pqRefined && !hasDeepAddition && _defectsUnchanged && initialAssessment.grade) {
+      // Not for the review: it grades without page quality, and this would undo a real change
+      // of severity, which leaves the defect count the same.
+      if (!_review && _pqRefined && !hasDeepAddition && _defectsUnchanged && initialAssessment.grade) {
         if (String(parsed.grade || '') !== String(initialAssessment.grade)) {
           console.log(`[deep] PQ-only change — holding PG at ${initialAssessment.grade} (model said ${parsed.grade})`);
           parsed.grade = initialAssessment.grade;
@@ -1352,8 +1365,8 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
       parsed._diagnostics.cacheReadInputTokens = _cacheReadInputTokens || 0;
       parsed._diagnostics.cacheCreationInputTokens = _cacheCreationInputTokens || 0;
       if (typeof _thoughts !== 'undefined' && _thoughts) parsed._diagnostics.thoughts = _thoughts;
-      parsed._diagnostics.deepVariant = _dv;
-      if (_review) parsed._diagnostics.review = { spineCheck: parsed.spineCheck || null, remove: parsed.remove || [], change: parsed.change || [], add: parsed.add || [] };
+      parsed._diagnostics.deepVariant = isRestoration ? null : (_review ? 'review' : 'classic');
+      if (_review) parsed._diagnostics.review = { spineCheck: parsed.spineCheck || null, remove: parsed.remove || [], change: parsed.change || [], add: parsed.add || [], raiseHeld: !!parsed.raiseHeld, foldStrips: phaseTimings.foldStrips };
       parsed._diagnostics.floorReverted = !!(parsed.roboGrade && parsed.roboGrade._floorReverted);
       parsed._diagnostics.costUsd = +(costOf({ input_tokens: _inputTokens || 0, output_tokens: _outputTokens || 0,
         cache_read_input_tokens: _cacheReadInputTokens || 0, cache_creation_input_tokens: _cacheCreationInputTokens || 0
@@ -1433,8 +1446,9 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
           //   endpoint are on the same text; DIFFERENT means they have drifted
           //   and the ping is warming nothing. That one comparison is what took
           //   three weeks to make for Main.
-          deepVariant: deepVariantName({ isRestoration, hasInteriorCovers }),
-          deepPrefixSha: (() => {
+          deepVariant: _review ? 'review' : deepVariantName({ isRestoration, hasInteriorCovers }),
+          ...(_review ? { raiseHeld: !!parsed.raiseHeld } : {}),
+          deepPrefixSha: _review ? null : (() => {
             try {
               return _deepCreateHash('sha256')
                 .update(buildDeepPrefix({ hasFrontCover, hasInteriorCovers }))

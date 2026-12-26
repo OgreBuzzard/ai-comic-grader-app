@@ -1061,7 +1061,7 @@ async function _loadCacheCfg() {
 // S22: deep goes LIVE. api/assess_deep.js reads types.deep off this same doc as
 // of v5.92 and api/cachewarm.js?mode=warmdeep keeps that entry warm, so the chip
 // now drives real behaviour instead of being a no-op.
-const _CACHE_LIVE = { main: true, card: true, deep: true, full: false, cardDeep: false };
+const _CACHE_LIVE = { main: true, card: true, deep: false, full: false, cardDeep: false };   // v7.48: the new Deep reads Main's cache entry
 const _CACHE_LABEL = { main: 'Main', card: 'Card (main)', deep: 'Deep', full: 'Full', cardDeep: 'Card Deep' };
 function _syncCacheCfgDom() {
   ['main','card','deep','full','cardDeep'].forEach(k => {

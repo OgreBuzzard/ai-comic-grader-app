@@ -197,7 +197,9 @@ export default async function handler(req, res) {
         publisher: M.publisher || ident.publisher || '',
         printing: M.printing || ident.printing || '',
         pageQuality: M.pageQuality || (M.roboGrade && M.roboGrade.pageQuality) || '',
-        grade: anchor,
+        // The review (lib/deep_prompt.js) is never shown the grade; it only needs this pass's
+        // own Main to tell whether a raise was earned. The anchor is for the older prompt.
+        grade: (covers.length === 2 && !M.labelDetected) ? (M.grade || anchor) : anchor,
         graderNotes: '',
         aiAssessment: M.aiAssessment || '',
         labelNotes: M.labelNotes || '',
