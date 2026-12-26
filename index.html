@@ -2601,7 +2601,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.45";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.46";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2612,7 +2612,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.45");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.46");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -16421,7 +16421,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.45"),
+      appVersion: (window.RG_GRADING_VERSION || "7.46"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -22599,7 +22599,10 @@ function cancelTreatment(key, e) {
 //
 // BEST EFFORT. Any failure here is swallowed - a safety net that can block the
 // save it protects is worse than none.
-async function _saveProvisional(id) {
+// v7.46: `photos` = the uploaded photo URLs. Called again as soon as they exist, because a
+// kill between "uploaded" and the final save left the photos in Storage with nothing
+// pointing at them (support email 2026-12-26; Matt re-linked eight by hand).
+async function _saveProvisional(id, photos) {
   try {
     if (!id || id === SAMPLE_COMIC_ID) return;
     // Nothing worth protecting unless an assessment actually produced something.
@@ -22613,20 +22616,46 @@ async function _saveProvisional(id) {
                      "restorationImages", "userDefectImages", "cleanBeforeImages", "cleanAfterImages"]) {
       if (k in rec) rec[k] = keepUploaded(rec[k]);
     }
+    for (const k in (photos || {})) if (Array.isArray(photos[k])) rec[k] = photos[k].map(v => (typeof v === "string" && !isDataUrl(v)) ? v : null);
+    if (photos) { delete rec._imagesChanged; for (const k of Object.keys(rec)) if (/^_saved/.test(k) || /^_preUpload/.test(k)) delete rec[k]; }
     rec.provisionalSave = true;
     if (rec.type == null) rec.type = "comic";
     if (rec.ownership == null) rec.ownership = "Owned";
-    syncMsg("Saving grade\u2026");
+    if (!photos) syncMsg("Saving grade\u2026");
     await fsSetDoc(userItemDoc(id), nestForFirestore(rec));
     // Settle the credit now too. The assessment is durable from this moment, so
     // the orphan sweep in /api/credit_sweep must not hand the credit back.
-    _settleCredits(rec);
+    if (!photos) _settleCredits(rec);
   } catch (e) {
     console.warn("[provisional-save] failed (continuing):", e && e.message);
   }
 }
 
+// v7.46: a save with new photos in it holds the whole screen until it is finished. The
+// thin bar at the top was missed, the app looked frozen, and the user force-quit it.
+function _savingOverlay(on) {
+  let el = document.getElementById("saving-overlay");
+  if (!on) { if (el) el.remove(); return; }
+  if (el) return;
+  el = document.createElement("div");
+  el.id = "saving-overlay";
+  el.setAttribute("role", "alert");
+  el.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(8,12,4,0.78);display:flex;align-items:center;justify-content:center;padding:24px";
+  el.innerHTML = '<div style="background:#1a1a14;border:1px solid #3a5010;border-radius:14px;padding:26px 30px;text-align:center;max-width:300px;box-shadow:0 10px 40px rgba(0,0,0,0.6)">'
+    + '<div style="width:38px;height:38px;margin:0 auto 16px;border:4px solid #3a5010;border-top-color:#b8d820;border-radius:50%;animation:spin 0.8s linear infinite"></div>'
+    + '<div style="color:#f0ece0;font-size:19px;font-weight:700;line-height:1.3">Saving your photos</div>'
+    + '<div style="color:#b8d820;font-size:15px;font-weight:600;line-height:1.4;margin-top:6px">Please keep the app open.</div></div>';
+  document.body.appendChild(el);
+}
 async function submitForm() {
+  const isNew = a => (a || []).some(x => x && isDataUrl(x));
+  const hold = !!formData._imagesChanged && ["images", "cornerImages", "interiorImages", "interiorCoverImages", "signatureImages",
+    "insertImages", "couponImages", "restorationImages", "userDefectImages"].some(k => isNew(formData[k]));
+  if (hold) _savingOverlay(true);
+  try { return await _submitFormInner(); }
+  finally { if (hold) _savingOverlay(false); }
+}
+async function _submitFormInner() {
   if (!formData.title?.trim()) {
     return;
   }
@@ -22691,6 +22720,7 @@ async function submitForm() {
         finalThumbnails = mainResult.thumbnails;
         finalCornerImages = cornerResult.images;
       }
+      await _saveProvisional(id, { images: finalImages, thumbnails: finalThumbnails, cornerImages: finalCornerImages });
       if (rawInteriorImages.some(Boolean)) {
         syncMsg(`Uploading ${newInteriorCount || rawInteriorImages.filter(Boolean).length} interior image${rawInteriorImages.filter(Boolean).length === 1 ? "" : "s"}...`);
         const interiorResult = await processImagesForSave(rawInteriorImages, id, storageSlotsInterior(FULL_SLOT_COUNT), {
@@ -22776,6 +22806,11 @@ async function submitForm() {
       finalRestorationImages = formData._savedRestorationImages || existingComic?.restorationImages || formData.restorationImages || [];
       finalInteriorCoverImages = formData._savedInteriorCoverImages || existingComic?.interiorCoverImages || formData.interiorCoverImages || [];
       finalUserDefectImages = (existingComic?.userDefectImages || formData.userDefectImages || []).filter(Boolean).slice(0, 2);
+    }
+    if (formData._imagesChanged && newImageCount > 0) {
+      await _saveProvisional(id, { images: finalImages, thumbnails: finalThumbnails, cornerImages: finalCornerImages,
+        interiorImages: finalInteriorImages, signatureImages: finalSignatureImages, insertImages: finalInsertImages, couponImages: finalCouponImages,
+        restorationImages: finalRestorationImages, interiorCoverImages: finalInteriorCoverImages, userDefectImages: finalUserDefectImages });
     }
     syncMsg(null);
   } catch (e) {
