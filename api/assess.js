@@ -24,6 +24,7 @@
 //         rubric tied to Spine score deductions, pressing/cleaning candidate
 //         tags for non-color-breaking defects (S14 May 22)
 // =============================================================================
+import { isOwnerToken } from '../lib/strikes.js';
 import { ROBOGRADE_VERSION, GRADING_EPOCH } from '../lib/version.js';
 import { PRIMARY_MODEL, MAIN_EFFORT, ratesFor, costOf, gradingModelFor } from '../lib/model.js';
 import { parseAblation, applyAblation } from '../lib/ablation.js';
@@ -181,6 +182,7 @@ export default async function handler(req, res) {
     }
   }
 
+  let _isOwner = false;   // v7.47: the owner's calibration runs neither earn strikes nor get locked
   // Verify the Firebase ID token from the Authorization header. Returns uid or null.
   async function verifyUidFromAuthHeader(req) {
     try {
@@ -195,6 +197,7 @@ export default async function handler(req, res) {
         initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
       }
       const decoded = await getAuth().verifyIdToken(idToken);
+      _isOwner = isOwnerToken(decoded);   // v7.47
       return decoded.uid;
     } catch(e) {
       console.error('Token verification failed:', e);
@@ -455,7 +458,10 @@ export default async function handler(req, res) {
           }
           if (_userData.assessmentLockedUntil) {
             const unlockAt = new Date(_userData.assessmentLockedUntil).getTime();
-            if (unlockAt > Date.now()) {
+            if (unlockAt > Date.now() && _isOwner) {
+              // Clear it, so the app and Batch (which read the same field) work again too.
+              await _userRef.set({ assessmentLockedUntil: null }, { merge: true });
+            } else if (unlockAt > Date.now()) {
               return res.status(429).json({
                 error: 'temp_lockout',
                 unlockAt: _userData.assessmentLockedUntil,
@@ -1572,7 +1578,7 @@ GATE CHECK: this exact image set already passed the gate on the earlier assessme
     if (parsed.gateResult && parsed.gateResult !== 'COMIC') {
       let _lockoutInfo = null;
       // Record strike server-side if we have an authenticated user
-      if (_userRef) {
+      if (_userRef && !_isOwner) {
         try {
           const snap = await _userRef.get();
           const data = snap.exists ? snap.data() : {};
