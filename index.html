@@ -2601,7 +2601,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.49";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.50";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2612,7 +2612,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.49");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.50");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -16422,7 +16422,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.49"),
+      appVersion: (window.RG_GRADING_VERSION || "7.50"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -22650,10 +22650,10 @@ function _savingOverlay(on) {
   el = document.createElement("div");
   el.id = "saving-overlay";
   el.setAttribute("role", "alert");
-  // v7.49: the same card as _showBrandedModal (robot, colours, corners), with no button.
+  // The _showBrandedModal card, without the robot: he is for when Robograder is telling the
+  // user something (Matt, 2026-12-27). This is only a status.
   el.style.cssText = "position:fixed;inset:0;z-index:100050;background:rgba(0,0,0,0.72);display:flex;align-items:center;justify-content:center;padding:20px";
-  el.innerHTML = '<div style="background:#141210;border-radius:18px;max-width:340px;width:100%;padding:24px 24px 26px;border:1.5px solid #4a7a20;text-align:center;box-shadow:0 12px 44px rgba(0,0,0,0.55)">'
-    + '<img src="assets/Robograder_Gift.webp" alt="" style="width:112px;height:auto;margin:0 auto 12px;display:block">'
+  el.innerHTML = '<div style="background:#141210;border-radius:18px;max-width:300px;width:100%;padding:26px 24px;border:1.5px solid #4a7a20;text-align:center;box-shadow:0 12px 44px rgba(0,0,0,0.55)">'
     + '<div style="color:#aaee30;font-size:19px;font-weight:700;line-height:1.3;margin-bottom:8px">Saving your photos</div>'
     + '<div style="color:#e8d9b8;font-size:15px;line-height:1.6;margin-bottom:18px">Please keep the app open.</div>'
     + '<div style="width:30px;height:30px;margin:0 auto;border:3px solid #2c4414;border-top-color:#aaee30;border-radius:50%;animation:spin 0.8s linear infinite"></div></div>';
