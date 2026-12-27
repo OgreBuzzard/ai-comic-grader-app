@@ -223,6 +223,9 @@ export default async function handler(req, res) {
         officialPSAGrade: flat.officialPSAGrade ?? null,
         assessedCGCGrade: flat.assessedCGCGrade ?? null,
         assessedPSAGrade: flat.assessedPSAGrade ?? null,
+      // v7.49: the app's own depth test (depthOf) and its PG (+), so admin shows what the user sees.
+      depth: (raw.roboGrade?.tier === 'basic') ? 'basic' : flat.fullAssessmentRan === true ? 'full' : (flat.highGradeTier === true || flat.highGradeAssessed === true || flat.deepAssessmentRan === true) ? 'deep' : 'main',
+      gradeAtCeiling: !!flat.gradeAtCeiling,
         type: flat.type ?? null,
         cardSubs: (flat.type === 'card' && flat.robograde) ? {
           surface: flat.robograde.surface && flat.robograde.surface.total,

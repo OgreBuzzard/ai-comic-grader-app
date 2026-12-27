@@ -4070,7 +4070,7 @@ function renderCardLabelMarkup(comic, opts) {
         <div class="rgc-backurl">${comic.publicListing ? `robograder.app/id/${gradeId}` : `ID ${gradeId}`}</div>
         ${comic.publicListing
           ? `<div class="rgc-qr"><div class="qrc" data-qr-id="${gradeId}"></div></div>`
-          : `<div class="rgc-qr rgc-qr-private">PRIVATE<br>LISTING</div>`}
+          : `<div class="rgc-qr rgc-qr-private"></div>`}
       </div>
     </div>`;
 
@@ -4513,14 +4513,7 @@ export function renderLabelMarkup(comic, opts) {
         ${labelUnverified(comic) ? '<div class="unver">Unverified Photos</div>' : ''}
         ${comic.publicListing
           ? `<div class="qrc" data-qr-id="${gradeId}"></div>`
-          : `<!-- S14: private book — no QR. A scannable code that lands on a
-                  "this listing is private" page reads as broken to anyone
-                  who scans it (e.g. a booth visitor). Showing nothing is
-                  cleaner than showing a dead link. The grade ID still
-                  prints below for manual reference. -->
-             <div class="qr-private" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center">
-               <div style="font-size:9px;letter-spacing:1.5px;color:#9a8a7a;text-transform:uppercase;line-height:1.5">Private<br>Listing</div>
-             </div>`}
+          : ''}
       </div>
       ${comic.publicListing
         ? `<div class="url">robograder.app/id/<span class="url-id">${gradeId}</span></div>`

@@ -297,6 +297,11 @@ export default async function handler(req, res) {
       const tSnap = { docs: _docs };
       fetchedCount = tSnap.docs.length;
       const costs = [];
+      // v7.49: COST / ASSESSMENT COUNTS PEOPLE'S ASSESSMENTS. Calibration Studio runs are
+      // Mains and Deeps on the owner's account that charge no credit, and one round is 100+ of
+      // them. A Batch is ten passes at a cached price. Both still count in total spend.
+      const OWNER_UID = '548lUEZMQTPLvhhnQmQg8cHCNk33';
+      const _notOne = t => t.kind === 'batchpass' || (t.uid === OWNER_UID && t.creditsCharged === 0 && !t.unlimited);
       for (const doc of tSnap.docs) {
         const t = doc.data();
         const cost = +t.costUsd || 0;
@@ -310,7 +315,7 @@ export default async function handler(req, res) {
           if (ms >= cutoffs.month) { spend.monthCents += cents; const k = _dayKey(ms); spendByDay[k] = (spendByDay[k] || 0) + cents; }
         }
         if (t.kind === 'basic' && !Number.isNaN(ms)) _addKind(basicCost, ms, cents);
-        if (!_uncharged(t.kind) && cost > 0 && !Number.isNaN(ms)) {
+        if (!_uncharged(t.kind) && !_notOne(t) && cost > 0 && !Number.isNaN(ms)) {
           if (ms >= cutoffs.day) { assessCost.day.cents += cents; assessCost.day.n++; }
           if (ms >= cutoffs.week) { assessCost.week.cents += cents; assessCost.week.n++; }
           if (ms >= cutoffs.month) { assessCost.month.cents += cents; assessCost.month.n++; }
@@ -318,7 +323,7 @@ export default async function handler(req, res) {
         if (!_uncharged(t.kind) && cost > 0 && costs.length < 100) costs.push(cost);
         // v6.54: per-kind cost. Same filter as assessCost above (a real
         // assessment that cost money), then split by kind.
-        if (!_uncharged(t.kind) && cost > 0 && !Number.isNaN(ms)) {
+        if (!_uncharged(t.kind) && !_notOne(t) && cost > 0 && !Number.isNaN(ms)) {
           const _k = t.kind || t.creditPendingLabel || null;
           _addKind(costByKind.all, ms, cents);
           if (_k === 'main') _addKind(costByKind.main, ms, cents);

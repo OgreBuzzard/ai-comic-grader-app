@@ -1460,6 +1460,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
             ? 'batch-profile' : _deepCacheCfg.source,
           gateResult: parsed.gateResult || 'COMIC',
           predictedGrade: parsed.grade || null,
+          gradeAtCeiling: !!parsed.gradeAtCeiling,   // v7.49: the (+) the app shows
           initialGrade: initialAssessment.grade || null,
           // S22: log the Deep's own RG, subscores and PQ on EVERY run, not just
           // when they move. Matt reads the admin LOGS tab to compare passes, and

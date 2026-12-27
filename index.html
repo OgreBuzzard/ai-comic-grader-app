@@ -2601,7 +2601,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.48";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.49";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2612,7 +2612,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.48");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.49");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -4707,6 +4707,8 @@ function showFullTier(item) {
   return !!(item && (item.fullUnlocked === true || isFullAssessmentEligible(item) || isFullAssessmentComplete(item)));
 }
 // Basic books get none of the follow-on checks (UV, Signature, Insert, Coupon).
+// v7.49: a Main or better is on the book, so Basic is not offered again.
+function _gradedAboveBasic(item) { return !!(item && item.roboGrade && !isBasicItem(item)); }
 function isBasicItem(item) { return !!(item && item.roboGrade && item.roboGrade.tier === "basic"); }
 function showRestorationTier(item) {
   if (isBasicItem(item)) return false;
@@ -9627,10 +9629,9 @@ const EXP = {
   // fill silently inherited whatever colour was last set (the cover placeholder
   // "#1a1a1a"). It LOOKED right, which is why it survived. Named properly now.
   panel:   "#10150a",                    // the RoboGrade score panel + bookend
-  // v6.62, Matt: "the corners of the image outside of the rounded container
-  // should be pure black." Named for where it is, not what colour it used to
-  // be - it was #ffffff and the name outlived the decision once already.
-  pageOutside:"#000000",
+  // The four corners outside the rounding. Black from v6.62; white again in v7.49
+  // (Matt: the default white of a browser page).
+  pageOutside:"#ffffff",
   // v6.62: the container was #0d0d0f. Matt: "The main container that is
   // currently black should be the beige tone used elsewhere in the app."
   // This is the app's paper beige, the same family as the label stock and the
@@ -10467,7 +10468,7 @@ function _exCanvas() {
   const c = document.createElement("canvas");
   c.width = EX_W; c.height = EX_H;
   const ctx = c.getContext("2d");
-  // This is what shows in the four corners outside the rounding. v6.62: black.
+  // This is what shows in the four corners outside the rounding.
   ctx.fillStyle = _exMono ? "#ffffff" : EXP.pageOutside; ctx.fillRect(0, 0, c.width, c.height);
   ctx.textBaseline = "alphabetic";
   return { c, ctx };
@@ -16421,7 +16422,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.48"),
+      appVersion: (window.RG_GRADING_VERSION || "7.49"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -16873,6 +16874,8 @@ async function _completeAssessmentInner(opts) {
     // defect list cannot contain what the Full found.
     carryFullDefects(formData.roboGrade, cgc._roboGrade);
     formData.roboGrade = cgc._roboGrade;
+    // v7.49: what Basic called the book, so the Main can tell whether the user corrected it.
+    if (cgc._basic) formData.roboGrade.ident = { title: formData.title || "", issue: formData.issue || "", issueDate: formData.issueDate || "" };
     formData.roboGradeId = generateRoboId();
     formData.roboGradeDate = (new Date).toISOString();
   }
@@ -17469,6 +17472,7 @@ async function completeCardAssessment() {
 // two is the answer. Purchasers with credits never see it. ?basictest=1 only.
 function _basicFunnelWanted() {
   if (!_basicTester()) return false;
+  if (_gradedAboveBasic(formData)) return false;
   if (typeof _unlimitedOn === "function" && _unlimitedOn()) return false;
   const credits = window._userCredits;
   const broke = credits !== undefined && credits <= 0;
@@ -17569,7 +17573,7 @@ const BASIC_OVERLAY_MS = 1000;   // = BASIC_OVERLAY_SLIDE_TIME in scan-animation
 const BASIC_STEPS = [ { id: "bscan" }, { id: "bpop" }, { id: "bdef" }, { id: "grading" }, { id: "confirming" } ];
 
 async function runBasic() {
-  if (assessing) return;
+  if (assessing || _gradedAboveBasic(formData)) return;
   const front = (formData.images || [])[0], back = (formData.images || [])[1];
   if (!front || !back) { alert("Basic needs a front and a back cover photo."); return; }
   assessing = true;
@@ -17764,6 +17768,12 @@ async function assessGrade(opts) {
     _dbg(`std: dataUrls done (${dataUrls.length}); compressing`);
     const compressed = await compressImagesSequentially(dataUrls);
     _dbg("std: compression done; firing API");
+    // v7.49: A MAIN AFTER A BASIC IS A FIRST SCAN. Sending the title Basic found moved the
+    // request off the cached first-scan layout (about 2.5 cents more) and is not what the
+    // accuracy rounds tested. So the title is held back and Main identifies the book itself -
+    // unless the user corrected it since, and then their title is sent as before.
+    const _bi = isBasicItem(formData) && formData.roboGrade.ident;
+    const _freshMain = !!_bi && _bi.title === (formData.title || "") && _bi.issue === (formData.issue || "") && _bi.issueDate === (formData.issueDate || "");
     const _assessFetchInit = {
       method: "POST",
       headers: {
@@ -17781,9 +17791,9 @@ async function assessGrade(opts) {
         images: compressed,
         slotsFilled: slotsFilled,
         grader: "CGC",
-        title: formData.title || "",
-        issueNumber: formData.issue || "",
-        issueDate: formData.issueDate || "",
+        title: _freshMain ? "" : formData.title || "",
+        issueNumber: _freshMain ? "" : formData.issue || "",
+        issueDate: _freshMain ? "" : formData.issueDate || "",
         labelDetected: !!formData.labelDetected,
         labelKind: formData.labelKind || ""
       })
@@ -18247,7 +18257,7 @@ function renderForm() {
       return img ? `<div class="drag-slot" draggable="true"\n                  ondragstart="dragStart(event,${i})" ondragover="dragOver(event)" ondragleave="dragLeave(event)" ondrop="dropSlot(event,${i})"\n                  onclick="tapSlot(${i},'main')">\n                  <img src="${img}"${_isCardForm ? ` style="width:100%;aspect-ratio:${i < 2 ? '5/7' : '1/1'};object-fit:cover;display:block;border-radius:4px"` : ''}>\n                  <button class="slot-edit" onclick="event.stopPropagation();openCropper('main',${i})" aria-label="Crop photo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M7 1 V17 H23"/><path d="M1 7 H17 V23"/></svg></button>\n                  <button class="slot-x" onclick="event.stopPropagation();removeImg(${i})">×</button>\n                 </div>` : `<div class="drag-slot" style="padding:0;background:none;"\n                  ondragover="dragOver(event)" ondragleave="dragLeave(event)" ondrop="dropSlot(event,${i})"\n                  onclick="tapSlot(${i},'main')">\n                  ${_isCardForm ? `<div style="width:100%;aspect-ratio:${i < 2 ? '5/7' : '1/1'};background:#161616;border-radius:4px"></div>` : `<img src="${SLOT_GHOSTS[i]}" style="width:100%;height:auto;display:block;border-radius:4px;opacity:0.7;">`}\n                  <div style="position:absolute;inset:0;pointer-events:none;">\n                    <span style="position:absolute;top:8px;left:10px;font-size:11px;font-weight:700;color:#000;letter-spacing:1px;text-transform:uppercase;background:rgba(255,255,255,0.75);padding:2px 6px;border-radius:3px;">${slotLabels[i]}</span>\n                  </div>\n                 </div>`;
     };
     return formData.labelDetected ? `\n            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">\n              ${renderSlot(0)}\n              ${renderSlot(1)}\n            </div>\n          ` : `\n            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">\n              ${renderSlot(0)}\n              ${renderSlot(1)}\n            </div>\n            ${_isCardForm ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${renderSlot(2)}${renderSlot(3)}</div>` : `${renderSlot(2)}\n            ${renderSlot(3)}`}\n          `;
-  })()}\n      </div>\n      ${_preAssessPGPanel() || ""}\n      ${(formData._conciergeRun && !_assessed) ? "" : `${(_basicTester() && !_isCardForm) ? `<div style="display:flex;justify-content:center;margin-top:12px"><button id="basic-btn" class="rg-btn rg-btn-assess rg-btn-bronze" onclick="runBasic()" ${!formData.images || !formData.images[0] || !formData.images[1] || assessing ? "disabled" : ""}><span style="display:block;line-height:1.15;text-align:center">RUN<br>BASIC</span></button></div>` : ""}<div style="display:flex;justify-content:center;margin-top:12px"><button id="assess-btn" class="rg-btn rg-btn-assess rg-btn-bronze${_assessed ? ' reassess' : ''}${assessing ? ' assessing' : ''}" onclick="assessGrade()" ${!formData.images || !formData.images[0] || assessing ? "disabled" : ""}>${assessing ? "Assessing…" : _assessed ? (_isCardForm ? "RE-ASSESS GRADE" : "RE-RUN MAIN ASSESSMENT") : "ASSESS GRADE"}</button></div>`}\n      ${_cardDeepSectionHtml(formData)}${(!_isCardForm && showDeepTier(formData)) ? `\n      <div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n        <div id="deep-corner-section" style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">DEEP ASSESSMENT CORNER MACROS</div>\n        <div style="font-size:11px;color:#4a5a44;margin-bottom:10px;line-height:1.5">Tighten the grade with more detail where small defects are most common.</div>\n        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">\n          ${[ 0, 1, 2, 3 ].map(i => {
+  })()}\n      </div>\n      ${_preAssessPGPanel() || ""}\n      ${(formData._conciergeRun && !_assessed) ? "" : `${(_basicTester() && !_isCardForm && !_gradedAboveBasic(formData)) ? `<div style="display:flex;justify-content:center;margin-top:12px"><button id="basic-btn" class="rg-btn rg-btn-assess rg-btn-bronze" onclick="runBasic()" ${!formData.images || !formData.images[0] || !formData.images[1] || assessing ? "disabled" : ""}><span style="display:block;line-height:1.15;text-align:center">RUN<br>BASIC</span></button></div>` : ""}<div style="display:flex;justify-content:center;margin-top:12px"><button id="assess-btn" class="rg-btn rg-btn-assess rg-btn-bronze${_assessed ? ' reassess' : ''}${assessing ? ' assessing' : ''}" onclick="assessGrade()" ${!formData.images || !formData.images[0] || assessing ? "disabled" : ""}>${assessing ? "Assessing…" : _assessed ? (_isCardForm ? "RE-ASSESS GRADE" : "RE-RUN MAIN ASSESSMENT") : "ASSESS GRADE"}</button></div>`}\n      ${_cardDeepSectionHtml(formData)}${(!_isCardForm && showDeepTier(formData)) ? `\n      <div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n        <div id="deep-corner-section" style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">DEEP ASSESSMENT CORNER MACROS</div>\n        <div style="font-size:11px;color:#4a5a44;margin-bottom:10px;line-height:1.5">Tighten the grade with more detail where small defects are most common.</div>\n        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">\n          ${[ 0, 1, 2, 3 ].map(i => {
     const cornerLabels = [ "Top Left", "Top Right", "Bottom Left", "Bottom Right" ];
     const cornerGhosts = [ "assets/ghosts/TopLeft_Macro.jpg", "assets/ghosts/TopRight_Macro.jpg", "assets/ghosts/BottomLeft_Macro.jpg", "assets/ghosts/BottomRight_Macro.jpg" ];
     const img = (formData.cornerImages || [])[i];
@@ -22640,11 +22650,13 @@ function _savingOverlay(on) {
   el = document.createElement("div");
   el.id = "saving-overlay";
   el.setAttribute("role", "alert");
-  el.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(8,12,4,0.78);display:flex;align-items:center;justify-content:center;padding:24px";
-  el.innerHTML = '<div style="background:#1a1a14;border:1px solid #3a5010;border-radius:14px;padding:26px 30px;text-align:center;max-width:300px;box-shadow:0 10px 40px rgba(0,0,0,0.6)">'
-    + '<div style="width:38px;height:38px;margin:0 auto 16px;border:4px solid #3a5010;border-top-color:#b8d820;border-radius:50%;animation:spin 0.8s linear infinite"></div>'
-    + '<div style="color:#f0ece0;font-size:19px;font-weight:700;line-height:1.3">Saving your photos</div>'
-    + '<div style="color:#b8d820;font-size:15px;font-weight:600;line-height:1.4;margin-top:6px">Please keep the app open.</div></div>';
+  // v7.49: the same card as _showBrandedModal (robot, colours, corners), with no button.
+  el.style.cssText = "position:fixed;inset:0;z-index:100050;background:rgba(0,0,0,0.72);display:flex;align-items:center;justify-content:center;padding:20px";
+  el.innerHTML = '<div style="background:#141210;border-radius:18px;max-width:340px;width:100%;padding:24px 24px 26px;border:1.5px solid #4a7a20;text-align:center;box-shadow:0 12px 44px rgba(0,0,0,0.55)">'
+    + '<img src="assets/Robograder_Gift.webp" alt="" style="width:112px;height:auto;margin:0 auto 12px;display:block">'
+    + '<div style="color:#aaee30;font-size:19px;font-weight:700;line-height:1.3;margin-bottom:8px">Saving your photos</div>'
+    + '<div style="color:#e8d9b8;font-size:15px;line-height:1.6;margin-bottom:18px">Please keep the app open.</div>'
+    + '<div style="width:30px;height:30px;margin:0 auto;border:3px solid #2c4414;border-top-color:#aaee30;border-radius:50%;animation:spin 0.8s linear infinite"></div></div>';
   document.body.appendChild(el);
 }
 async function submitForm() {

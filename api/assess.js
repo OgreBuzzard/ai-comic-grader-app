@@ -2255,6 +2255,9 @@ GATE CHECK: this exact image set already passed the gate on the earlier assessme
           // S16: Cap predicted grade at the tier-based ceiling (or 9.9 absolute max)
           predictedGrade: parsed.grade ? String(Math.min(parseFloat(parsed.grade), gradeCeiling || 9.9).toFixed(1)) : null,
           gradeBeforeRefinement: parsed.gradeBeforeRefinement || null,
+          // v7.49: the (+) the app shows. Same test as parsed.gradeAtCeiling, which is set after this row.
+          gradeAtCeiling: gradeCeiling != null && parseFloat(parsed.grade) === gradeCeiling
+            && !((parsed.roboGrade && parsed.roboGrade.defects) || []).some(d => /^(high|med)/i.test(String((d && d.severity) || '').trim())),
           // Diagnostic v3.97: token usage and output complexity. These are the
           // missing variables we need to identify what's actually driving the
           // per-call latency variance (the 22.7s vs 48.7s on identical prompt+model).

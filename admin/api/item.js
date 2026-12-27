@@ -251,6 +251,9 @@ export default async function handler(req, res) {
       // item and confusing rather than informing.
       assessedCGCGrade: flat.assessedCGCGrade ?? null,
       assessedPSAGrade: flat.assessedPSAGrade ?? null,
+      // v7.49: the app's own depth test (depthOf) and its PG (+), so admin shows what the user sees.
+      depth: (raw.roboGrade?.tier === 'basic') ? 'basic' : flat.fullAssessmentRan === true ? 'full' : (flat.highGradeTier === true || flat.highGradeAssessed === true || flat.deepAssessmentRan === true) ? 'deep' : 'main',
+      gradeAtCeiling: !!flat.gradeAtCeiling,
       // Card MVP: type + the card's PREDICTED PSA (raw cards are not officially
       // graded) + the 4-axis card robograde, so the dashboard can render cards.
       type: raw.type || 'comic',

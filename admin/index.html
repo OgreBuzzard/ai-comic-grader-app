@@ -2125,7 +2125,7 @@ function renderItemsList() {
             <div class="label">RG</div>
           </div>
           <div style="text-align:center;line-height:1.05;">
-            <div class="big" style="color:#7fd0ff;">${_pgCell(it.assessedCGCGrade ?? it.assessedPSAGrade)}</div>
+            <div class="big" style="color:#7fd0ff;">${_pgCell(it.assessedCGCGrade ?? it.assessedPSAGrade)}${it.gradeAtCeiling ? _PLUS : ''}</div>
             <div class="label">PG</div>
           </div>
         </div>
@@ -2267,7 +2267,7 @@ function renderTimingsList() {
             ${escapeHtml(t.key)} ${tagHtml}
             ${t.version ? `<span style="color:var(--text-dim);font-size:11px;margin-left:6px;">v${escapeHtml(t.version)}</span>` : ''}
           </div>
-          ${(t.title || t.cardName) ? `<div style="font-size:13px;font-weight:600;color:var(--text);margin:2px 0;">${escapeHtml(t.title || t.cardName)}${t.issue ? ' #' + escapeHtml(t.issue) : ''}${t.predictedGrade ? `<span style="color:#7fd0ff;font-weight:700;margin-left:8px;">PG ${escapeHtml(_pgCell(t.predictedGrade))}</span>` : ''}${t.pageQuality ? `<span style="color:var(--text-dim);font-weight:400;margin-left:8px;">PQ ${escapeHtml(t.pageQuality)}</span>` : ''}</div>` : ''}
+          ${(t.title || t.cardName) ? `<div style="font-size:13px;font-weight:600;color:var(--text);margin:2px 0;">${escapeHtml(t.title || t.cardName)}${t.issue ? ' #' + escapeHtml(t.issue) : ''}${t.predictedGrade ? `<span style="color:#7fd0ff;font-weight:700;margin-left:8px;">PG ${escapeHtml(_pgCell(t.predictedGrade))}${t.gradeAtCeiling ? _PLUS : ''}</span>` : ''}${t.pageQuality ? `<span style="color:var(--text-dim);font-weight:400;margin-left:8px;">PQ ${escapeHtml(t.pageQuality)}</span>` : ''}</div>` : ''}
           ${t.rgScore != null ? `<div style="font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:11px;color:var(--text-dim);">RG ${escapeHtml(String(t.rgScore))}${(t.frontScore != null || t.backScore != null || t.spineScore != null || t.interiorScore != null) ? `<span style="margin-left:10px;">F ${t.frontScore ?? '—'} · B ${t.backScore ?? '—'} · Int ${t.interiorScore ?? '—'} · Sp ${t.spineScore ?? '—'}</span>` : ''}</div>` : ''}
           <div class="sub" style="font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:11px;">
             ${dateStr}
@@ -2526,7 +2526,7 @@ function renderUserDetail(user, items, publicRate) {
             <div class="meta" style="display:flex;flex-direction:column;align-items:center;gap:1px;min-width:46px;">
               <div title="${it.tier === 4 ? 'Full' : it.tier === 3 ? 'Deep' : it.tier === 2 ? 'Main' : 'Basic'} assessment" style="font-size:10px;color:#7aa838;letter-spacing:1px;height:12px;line-height:12px">${'★'.repeat(it.tier || 1)}</div>
               <div style="text-align:center;line-height:1.05;"><div class="big" style="color:#b8d820;">${_rgCell(it)}</div><div class="label">RG</div></div>
-              <div style="text-align:center;line-height:1.05;"><div class="big" style="color:#7fd0ff;">${_pgCell(it.assessedCGCGrade ?? it.assessedPSAGrade)}</div><div class="label">PG</div></div>
+              <div style="text-align:center;line-height:1.05;"><div class="big" style="color:#7fd0ff;">${_pgCell(it.assessedCGCGrade ?? it.assessedPSAGrade)}${it.gradeAtCeiling ? _PLUS : ''}</div><div class="label">PG</div></div>
             </div>
           </div>
         `; }).join('')
@@ -3305,6 +3305,13 @@ const RGV2 = (function () {
 
 // Display RG for an item: cards use the v2 (31-tier) grade (from subscores when
 // available, else derived from the score); comics keep the raw 0-100 score.
+// v7.49: the (+) the app shows beside a grade a deeper pass could raise.
+const _PLUS = '<span style="font-size:.62em;font-weight:700;opacity:.8;margin-left:1px">(+)</span>';
+const _plusOn = r => (r && r.ceilingHit && r.upsell) ? _PLUS : '';
+// Depth from the API; older cached rows fall back to the star tier (1 Basic .. 4 Full).
+const _depthOfRow = it => it.depth || ['main', 'basic', 'main', 'deep', 'full'][it.tier || 0];
+// A score box with the (+) at its right edge, on the numeral's midline.
+const _boxPlus = (html, on, ink) => on ? '<div style="position:relative">' + html + '<span style="position:absolute;right:4px;top:53%;transform:translateY(-50%) scaleX(.62);transform-origin:right center;font-size:14px;font-weight:700;line-height:1;opacity:.85;color:' + ink + '">(+)</span></div>' : html;
 function _rgCell(it) {
   try {
     if (!it) return '—';
@@ -3315,8 +3322,8 @@ function _rgCell(it) {
       // forCard() expects, so compute v3 directly from them when present.
       if (cs && window.RoboScoreV3 && window.RoboScoreV3.computeCard && [cs.surface, cs.corners, cs.edges, cs.centering].some(v => v != null)) {
         try {
-          const r = window.RoboScoreV3.computeCard({ surface50: cs.surface, corners20: cs.corners, edges20: cs.edges, centering10: cs.centering, depth: ((it.tier || 1) >= 2 ? 'deep' : 'main'), slabbed: !!(it.officialPSAGrade || it.officialCGCGrade) });
-          if (r) return window.RoboScoreV3.formatGrade(r.grade);
+          const r = window.RoboScoreV3.computeCard({ surface50: cs.surface, corners20: cs.corners, edges20: cs.edges, centering10: cs.centering, depth: (/deep|full/.test(_depthOfRow(it)) ? 'deep' : 'main'), slabbed: !!(it.officialPSAGrade || it.officialCGCGrade) });
+          if (r) return window.RoboScoreV3.formatGrade(r.grade) + _plusOn(r);
         } catch (e) {}
       }
       if (window.RoboScoreV3 && window.RoboScoreV3.forCard) {
@@ -3328,9 +3335,9 @@ function _rgCell(it) {
       return '—';
     }
     if (window.RoboScoreV3 && window.RoboScoreV3.forComic && (it.frontScore != null || it.backScore != null || it.spineScore != null)) {
-      const _t2 = (it.tier || 1) >= 2, _t3 = (it.tier || 1) >= 3;
-      const r = window.RoboScoreV3.forComic({ roboGrade: { frontScore: it.frontScore, backScore: it.backScore, spineScore: it.spineScore, pageQuality: it.pageQuality, defects: it.defects || (it.roboGrade && it.roboGrade.defects) || [] }, photograder: it.photograder, labelDetected: !!(it.officialCGCGrade || it.officialPSAGrade), fullAssessmentRan: _t3, deepAssessmentRan: _t2, fullInteriorComplete: _t3 });
-      if (r) return window.RoboScoreV3.formatGrade(r.grade);
+      const _d = _depthOfRow(it), _t2 = _d === 'deep', _t3 = _d === 'full';
+      const r = window.RoboScoreV3.forComic({ roboGrade: { tier: _d === 'basic' ? 'basic' : undefined, frontScore: it.frontScore, backScore: it.backScore, spineScore: it.spineScore, pageQuality: it.pageQuality, defects: it.defects || (it.roboGrade && it.roboGrade.defects) || [] }, photograder: it.photograder, labelDetected: !!(it.officialCGCGrade || it.officialPSAGrade), fullAssessmentRan: _t3, deepAssessmentRan: _t2, fullInteriorComplete: _t3 });
+      if (r) return window.RoboScoreV3.formatGrade(r.grade) + _plusOn(r);
     }
     return (it.score != null) ? it.score : '—';
   } catch (e) { return (it && it.score != null) ? it.score : '—'; }
@@ -3404,9 +3411,9 @@ function renderItemDetail(it) {
       let v3row='';
       try{
         if(window.RoboScoreV3 && (it.frontScore!=null||it.backScore!=null||it.spineScore!=null)){
-          const _t3=!!(it.interiorImages&&it.interiorImages.length), _t2=!_t3&&!!(it.cornerImages&&it.cornerImages.length);
-          const r=window.RoboScoreV3.forComic({ roboGrade:{ frontScore:it.frontScore, backScore:it.backScore, spineScore:it.spineScore, pageQuality:it.pageQuality, defects: it.defects||(it.roboGrade&&it.roboGrade.defects)||[] }, photograder:it.photograder, labelDetected:!!(it.officialCGCGrade||it.officialPSAGrade), fullAssessmentRan:_t3, deepAssessmentRan:_t2, fullInteriorComplete:_t3 });
-          if(r){ const s2=r.subscores; const depth=_t3?'Full':_t2?'Deep':'Main'; const note=r.ceilingHit?`capped @ ${depth}${r.upsell?` (${r.upsell} can raise)`:''}`:'';
+          const _d=_depthOfRow(it), _t3=_d==='full', _t2=_d==='deep';
+          const r=window.RoboScoreV3.forComic({ roboGrade:{ tier:_d==='basic'?'basic':undefined, frontScore:it.frontScore, backScore:it.backScore, spineScore:it.spineScore, pageQuality:it.pageQuality, defects: it.defects||(it.roboGrade&&it.roboGrade.defects)||[] }, photograder:it.photograder, labelDetected:!!(it.officialCGCGrade||it.officialPSAGrade), fullAssessmentRan:_t3, deepAssessmentRan:_t2, fullInteriorComplete:_t3 });
+          if(r){ const s2=r.subscores; const depth=_d.charAt(0).toUpperCase()+_d.slice(1); const note=r.ceilingHit?`capped @ ${depth}${r.upsell?` (${r.upsell} can raise)`:''}`:'';
             v3row=`<div style="${ROW}"><span style="${TAG}">v3</span>${chip(s2.front,'Front')}${chip(s2.back,'Back')}${chip(s2.spine,'Spine')}${chip(s2.interior,'Int')}<span style="${EQ}">= ${sd(r.grade)}</span>${note?`<span style="${NOTE}">${note}</span>`:''}</div>`;
           }
         }
@@ -3417,10 +3424,9 @@ function renderItemDetail(it) {
     <h3 class="section-h">Grades</h3>
     <div style="display:flex;gap:10px;align-items:stretch;flex-wrap:wrap;margin:2px 0 6px;">
       ${(it.type !== 'card' && window.RoboScoreV3 && (it.frontScore != null || it.backScore != null || it.spineScore != null)) ? (() => {
-        const _t3 = !!(it.interiorImages && it.interiorImages.length);
-        const _t2 = !_t3 && !!(it.cornerImages && it.cornerImages.length);
-        const _r = window.RoboScoreV3.forComic({ roboGrade: { frontScore: it.frontScore, backScore: it.backScore, spineScore: it.spineScore, pageQuality: it.pageQuality, defects: it.defects || (it.roboGrade && it.roboGrade.defects) || [] }, photograder: it.photograder, labelDetected: !!(it.officialCGCGrade || it.officialPSAGrade), fullAssessmentRan: _t3, deepAssessmentRan: _t2, fullInteriorComplete: _t3 });
-        return _r ? window.RoboScoreV3.scoreBox({ grade: _r.grade, stars: _t3?3:_t2?2:1, footer: 'RG', size: 76, numColor: '#b8d820', starColor: '#b8d820', footerColor: '#b8d820', pmColor: '#b8d820', bg: '#0f1a05', borderColor: '#3a5010' }) : '';
+        const _d = _depthOfRow(it), _t3 = _d === 'full', _t2 = _d === 'deep';
+        const _r = window.RoboScoreV3.forComic({ roboGrade: { tier: _d === 'basic' ? 'basic' : undefined, frontScore: it.frontScore, backScore: it.backScore, spineScore: it.spineScore, pageQuality: it.pageQuality, defects: it.defects || (it.roboGrade && it.roboGrade.defects) || [] }, photograder: it.photograder, labelDetected: !!(it.officialCGCGrade || it.officialPSAGrade), fullAssessmentRan: _t3, deepAssessmentRan: _t2, fullInteriorComplete: _t3 });
+        return _r ? _boxPlus(window.RoboScoreV3.scoreBox({ grade: _r.grade, stars: _t3?4:_t2?3:_d==='basic'?1:2, footer: 'RG', size: 76, numColor: '#b8d820', starColor: '#b8d820', footerColor: '#b8d820', pmColor: '#b8d820', bg: '#0f1a05', borderColor: '#3a5010', numSize: (_r.ceilingHit && _r.upsell) ? 42 : 0 }), _r.ceilingHit && _r.upsell, '#b8d820') : '';
       })() : `<div style="background:#0f1a05;border:1.5px solid #3a5010;border-radius:8px;padding:5px 12px;text-align:center;min-width:56px;box-shadow:0 2px 6px rgba(0,0,0,0.4);"><div style="font-size:10px;color:#7aa838;letter-spacing:1px;height:12px;line-height:12px;">${'★'.repeat(tier)}</div><div style="font-size:22px;font-weight:800;color:#aaee30;line-height:1.15;">${v(it.score)}</div><div style="font-size:9px;color:#aaee30;opacity:0.75;letter-spacing:0.8px;">RG</div></div>`}
       ${(() => {
         const isCard = it.type === 'card';
@@ -3431,7 +3437,7 @@ function renderItemDetail(it) {
         const ink = isCard ? '#fff' : '#e0f0ff';
         const foot = isCard ? (function(g){g=parseFloat(g);return g>=10?'GEM MT':g>=9?'MINT':g>=8?'NM-MT':g>=7?'NM':g>=6?'EX-MT':g>=5?'EX':g>=4?'VG-EX':g>=3?'VG':g>=2?'GD':g>=1.5?'FR':g>=1?'PR':'PSA';})(num) : 'PG';
         if (valid && window.RoboScoreV3 && window.RoboScoreV3.scoreBox) {
-          return window.RoboScoreV3.scoreBox({ grade: Number(num), stars: 0, footer: 'version', footerText: foot, size: 76, numColor: ink, footerColor: ink, pmColor: ink, bg: bg, borderColor: bd });
+          return _boxPlus(window.RoboScoreV3.scoreBox({ grade: Number(num), stars: 0, footer: 'version', footerText: foot, size: 76, numColor: ink, footerColor: ink, pmColor: ink, bg: bg, borderColor: bd, numSize: it.gradeAtCeiling ? 42 : 0 }), it.gradeAtCeiling, ink);
         }
         return `<div style="width:76px;height:76px;background:${bg};border:1.5px solid ${bd};border-radius:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.4);"><div style="font-size:30px;font-weight:800;color:${ink};line-height:1;">${valid?num:'—'}</div><div style="font-size:8px;color:${ink};opacity:0.8;letter-spacing:0.8px;margin-top:3px;">${foot}</div></div>`;
       })()}
@@ -3982,7 +3988,7 @@ function tapFmv(cell) {
 // It honours the header's date-range dropdown, and says which range is active.
 const CAT_FIELDS = [
   'title','issue','publisher','issueDate','printing','roboGradeId','roboGrade',
-  'predictedGrade','assessedCGCGrade','cgcGrade','labelDetected','pageQuality',
+  'predictedGrade','assessedCGCGrade','gradeAtCeiling','cgcGrade','labelDetected','pageQuality',
   'deepAssessmentRan','fullAssessmentRan','highGradeTier','highGradeAssessed',
   'restorationCheckRan','restorationHighConfidence','fullInteriorComplete',
   'photograder','type','aiAssessment','deepAssessment','fullAssessment',
@@ -4250,6 +4256,7 @@ function _catRow(x) {
     pg, label: x.cgcGrade ?? null, slabbed: !!x.labelDetected,
     rgV3: v3 ? v3.grade : null,
     rgV3Label: v3 ? window.RoboScoreV3.formatGrade(v3.grade) : '',
+    rgPlus: _plusOn(v3), pgPlus: x.gradeAtCeiling ? _PLUS : '',
     subs: v3 ? v3.subscores : null,
     rgRaw: rg.score ?? null,
     pq: x.pageQuality || rg.pageQuality || '',
@@ -4675,7 +4682,7 @@ function _catLine(r) {
   const rg = (r.rgV3 != null) ? (r.rgV3Label || _catG(r.rgV3)) : '—';
   const pg = (r.pg != null) ? Number(r.pg).toFixed(1) : '—';
   const d = String(r.date || '').slice(0, 10);
-  const lvl = r.stars === 3 ? 'Full' : r.stars === 2 ? 'Deep' : 'Main';
+  const lvl = ['', 'Basic', 'Main', 'Deep', 'Full'][r.stars] || 'Main';
   const tags = [
     r.slabbed ? '<span style="color:#e8c860">SLAB</span>' : '',
     r.restored ? '<span style="color:#e07a7a">REST</span>' : '',
@@ -4686,8 +4693,8 @@ function _catLine(r) {
     ${r.thumb
       ? `<img src="${escapeAttr(r.thumb)}" alt="" loading="lazy" style="width:26px;height:39px;object-fit:cover;border-radius:3px;background:#1b1d23;flex-shrink:0;display:block">`
       : `<span style="width:26px;height:39px;border-radius:3px;background:#1b1d23;flex-shrink:0;display:block"></span>`}
-    <span style="min-width:46px;text-align:right;color:#9ada7a;font-weight:700">${escapeHtml(rg)}</span>
-    <span style="min-width:34px;text-align:right;color:#7ab8e8">${escapeHtml(pg)}</span>
+    <span style="min-width:46px;text-align:right;color:#9ada7a;font-weight:700">${escapeHtml(rg)}${r.rgPlus}</span>
+    <span style="min-width:34px;text-align:right;color:#7ab8e8">${escapeHtml(pg)}${r.pgPlus}</span>
     <span style="min-width:30px;color:#6d7078;font-size:10px">${lvl}</span>
     <span style="min-width:78px;color:#8a8d96;font-family:ui-monospace,Menlo,monospace;font-size:11px">${escapeHtml(r.gradeId || '—')}</span>
     <span style="min-width:72px;color:#8a8d96">${escapeHtml(d || '—')}</span>
@@ -4716,10 +4723,10 @@ function _catCard(r) {
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:9px">${badges}</div>
     <div style="display:flex;gap:9px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
       <div style="background:#0f1a05;border:1px solid #3a5010;border-radius:8px;padding:4px 10px;text-align:center;min-width:60px">
-        <div style="font-size:21px;font-weight:800;color:#b8d820;line-height:1.1">${r.rgV3Label || '—'}</div>
+        <div style="font-size:21px;font-weight:800;color:#b8d820;line-height:1.1">${r.rgV3Label || '—'}${r.rgPlus}</div>
         <div style="font-size:8px;letter-spacing:1px;color:#b8d820;opacity:.75">RG${r.pm ? ' ' + escapeHtml(r.pm) : ''}</div></div>
       <div style="background:#16283a;border:1px solid #2f527a;border-radius:8px;padding:4px 10px;text-align:center;min-width:60px">
-        <div style="font-size:21px;font-weight:800;color:#dff0ff;line-height:1.1">${r.pg != null ? Number(r.pg).toFixed(1) : '—'}</div>
+        <div style="font-size:21px;font-weight:800;color:#dff0ff;line-height:1.1">${r.pg != null ? Number(r.pg).toFixed(1) : '—'}${r.pgPlus}</div>
         <div style="font-size:8px;letter-spacing:1px;color:#dff0ff;opacity:.75">PG</div></div>
       <div style="font-size:11px;color:#8a8d96">${subs}${r.askingPrice != null ? `<div style="margin-top:2px">ask $${escapeHtml(r.askingPrice)}</div>` : ''}</div>
     </div>
