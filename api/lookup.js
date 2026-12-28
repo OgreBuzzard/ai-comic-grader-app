@@ -195,6 +195,7 @@ export default async function handler(req, res) {
       aiAssessment:      comic.aiAssessment || (comic.roboGrade && comic.roboGrade.aiAssessment) || '',
       enhancement:       comic.enhancement || 'No',
       interiorImages:    Array.isArray(comic.interiorImages) ? comic.interiorImages : [],
+      fullSet:           comic.fullSet === 2 ? 2 : 1,   // which six close-ups those are (v7.52)
       interiorCoverImages: flatInteriorCovers,
       signatureImages:   flatSignatures,
       userDefectImages:  flatUserDefects,

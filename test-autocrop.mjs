@@ -229,8 +229,12 @@ ok('the detector is wired into _fitCrop', /_cropAutoOK && !_cropUserMoved/.test(
 {
   const fi = html.indexOf('function autocropModeFor(');
   const fj = html.indexOf('\n}\n', fi) + 3;
-  const modeFor = new Function('FULL_SLOTS', html.slice(fi, fj) + '\nreturn autocropModeFor;')(
-    [{ key: 'top_pages' }, { key: 'outer_edge' }, { key: 'bottom_pages' }, { key: 'exterior_top_staple' }, { key: 'exterior_bottom_staple' }, { key: 'interior_staples' }]);
+  // v7.52: a book has the old six Full photos or the new six; slot 0 differs between them.
+  const OLD6 = ['top_pages', 'outer_edge', 'bottom_pages', 'exterior_top_staple', 'exterior_bottom_staple', 'interior_staple'];
+  const NEW6 = ['upper_spine', 'lower_spine', 'back_tl', 'back_tr', 'back_bl', 'back_br'];
+  const build = keys => new Function('fullKeyAt', 'formData', html.slice(fi, fj) + '\nreturn autocropModeFor;')((_, i) => keys[i], {});
+  const modeFor = build(OLD6), modeNew = build(NEW6);
+  ok('none of the new Full close-ups is auto-cropped', NEW6.every((_, i) => modeNew('interior', i, false) === null));
   ok('auto-crop is gated off cards', modeFor('main', 0, true) === null);
   ok('front and back are strict cover crops', modeFor('main', 0, false) === 'cover' && modeFor('main', 1, false) === 'cover');
   ok('interior and spine are loose crops', modeFor('main', 2, false) === 'loose' && modeFor('main', 3, false) === 'loose');

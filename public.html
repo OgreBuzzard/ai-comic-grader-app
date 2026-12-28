@@ -37,8 +37,8 @@
      canonical copy in index.html; if you edit the ladder/CONFIG there, update here too. -->
 <script>
   window.RG_V2_DISPLAY = true;
-  window.RG_GRADING_VERSION = "7.51";
-  window.RG_EPOCH = "7.48";   // v6.46: see lib/version.js
+  window.RG_GRADING_VERSION = "7.52";
+  window.RG_EPOCH = "7.52";   // v6.46: see lib/version.js
   window.RGScoreV2 = (function () {
     const LADDER = ["0","0+","1-","1","1+","2-","2","2+","3-","3","3+","4-","4","4+","5-","5","5+","6-","6","6+","7-","7","7+","8-","8","8+","9-","9","9+","10-","10"];
     const CONFIG = {
@@ -1029,11 +1029,16 @@
     // right) then Top Pages 5:1 / Outer Edge 4:1 / Bottom Pages 5:1.
     const tile = (url, aspect, label, extra, fill) => url ? `<div style="position:relative;border-radius:4px;overflow:hidden;background:#1a1a1a;${fill ? 'height:100%' : 'aspect-ratio:' + aspect}${extra ? ';' + extra : ''}"><img src="${esc(url)}" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;cursor:zoom-in" onclick="openLightbox('${esc(url)}')"><div style="position:absolute;top:4px;left:4px;background:rgba(0,0,0,0.6);color:#fff;font-size:8px;padding:2px 5px;border-radius:3px;letter-spacing:0.5px">${label}</div></div>` : '';
     let tiles = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">${tile(iImgs[3], '1/1', 'Ext Top Staple', 'grid-column:1;grid-row:1')}${tile(iImgs[5], null, 'Interior Staples', 'grid-column:2;grid-row:1 / span 2', true)}${tile(iImgs[4], '1/1', 'Ext Bottom Staple', 'grid-column:1;grid-row:2')}</div>`;
-    if (iImgs[0]) tiles += `<div style="margin-top:6px">${tile(iImgs[0], '5/1', 'Top Pages')}</div>`;
-    if (iImgs[1]) tiles += `<div style="margin-top:6px">${tile(iImgs[1], '4/1', 'Outer Edge')}</div>`;
-    if (iImgs[2]) tiles += `<div style="margin-top:6px">${tile(iImgs[2], '5/1', 'Bottom Pages')}</div>`;
+    const _new6 = data.fullSet === 2;   // v7.52: the new six (index.html FULL_SLOTS)
+    if (_new6) {
+      const row = (a, la, b, lb, shape) => (iImgs[a] || iImgs[b]) ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">${tile(iImgs[a], shape, la)}${tile(iImgs[b], shape, lb)}</div>` : '';
+      tiles = row(0, 'Upper Spine', 1, 'Lower Spine', '4/3') + row(2, 'Back Top Left', 3, 'Back Top Right', '3/4') + row(4, 'Back Bottom Left', 5, 'Back Bottom Right', '3/4');
+    }
+    if (!_new6 && iImgs[0]) tiles += `<div style="margin-top:6px">${tile(iImgs[0], '5/1', 'Top Pages')}</div>`;
+    if (!_new6 && iImgs[1]) tiles += `<div style="margin-top:6px">${tile(iImgs[1], '4/1', 'Outer Edge')}</div>`;
+    if (!_new6 && iImgs[2]) tiles += `<div style="margin-top:6px">${tile(iImgs[2], '5/1', 'Bottom Pages')}</div>`;
     return `<div style="margin:16px 0">
-      <div style="font-size:11px;font-weight:700;color:#d4af37;letter-spacing:1.5px;margin-bottom:6px;padding-top:14px;border-top:1px dashed #b8860b">FULL ASSESSMENT — INTERIOR & STRUCTURE</div>
+      <div style="font-size:11px;font-weight:700;color:#d4af37;letter-spacing:1.5px;margin-bottom:6px;padding-top:14px;border-top:1px dashed #b8860b">FULL ASSESSMENT — ${_new6 ? 'SPINE & BACK' : 'INTERIOR & STRUCTURE'}</div>
       ${tiles}
     </div>`;
   })();

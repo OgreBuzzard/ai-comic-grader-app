@@ -192,6 +192,17 @@
     { idx: 2, slotName: 'full-2', rotate: true  },  // Bottom Pages
   ];
 
+  // v7.52: the NEW Full (index.html FULL_SLOTS). Two landscape spine halves, then the four
+  // back corners, captured portrait.
+  const SLOTS_FULL2 = [
+    { idx: 0, slotName: 'full-0', rotate: true  },  // Upper Spine
+    { idx: 1, slotName: 'full-1', rotate: true  },  // Lower Spine
+    { idx: 2, slotName: 'full-2', rotate: false },  // Back Top Left
+    { idx: 3, slotName: 'full-3', rotate: false },  // Back Top Right
+    { idx: 4, slotName: 'full-4', rotate: false },  // Back Bottom Left
+    { idx: 5, slotName: 'full-5', rotate: false },  // Back Bottom Right
+  ];
+
   // S22: BATCH scans all 10 images in ONE continuous sweep at Deep speed —
   // 4 main + 4 corner macros + 2 interior covers. It is NOT ten separate
   // assessment animations (that was the v2 mistake); it is one pass over every
@@ -1627,7 +1638,7 @@
       teardown();
     }
 
-    const slotTable = (kind === 'card') ? SLOTS_CARD : (kind === 'corner') ? SLOTS_CORNER : (kind === 'full') ? SLOTS_FULL : (kind === 'restoration') ? SLOTS_RESTORATION : (kind === 'batch' || kind === 'concierge') ? SLOTS_BATCH : SLOTS_MAIN;
+    const slotTable = (kind === 'card') ? SLOTS_CARD : (kind === 'corner') ? SLOTS_CORNER : (kind === 'full2') ? SLOTS_FULL2 : (kind === 'full') ? SLOTS_FULL : (kind === 'restoration') ? SLOTS_RESTORATION : (kind === 'batch' || kind === 'concierge') ? SLOTS_BATCH : SLOTS_MAIN;
     // S20 (#40): 6-image runs (Deep = 4 corners + 2 covers, Full = 6 strips) use
     // a brisker 900ms scan so the longer sequence keeps a snappy rhythm. The
     // 2-image UV run gets the full 2.0s dwell (S22: was 1.0s for 8 images — at
@@ -1637,7 +1648,7 @@
     _lastKind = kind;
     // Basic (free, 2 photos, 3-5s API): 1.0s per scan, no coin (Matt, 2026-12-14).
     _scanDurationMs = (kind === 'basic') ? 1000
-      : (kind === 'corner' || kind === 'full') ? 900
+      : (kind === 'corner' || kind === 'full' || kind === 'full2') ? 900
       : (kind === 'restoration') ? 2000
       : (kind === 'batch' || kind === 'concierge') ? 900          // S22: Deep speed, 10 images, one sweep
       : SCAN_DURATION;

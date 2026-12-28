@@ -3711,11 +3711,16 @@ function renderItemDetail(it) {
       // Interior (Full): staple SQUARE then Top Pages 5:1 / Outer Edge 4:1 / Bottom Pages 5:1.
       const iI = it.interiorImages;
       if (iI && iI.length) {
-        out += `<h3 class="section-h" style="margin-top:20px;">Interior (${iI.length})</h3>`;
+        out += `<h3 class="section-h" style="margin-top:20px;">${it.fullSet === 2 ? 'Full' : 'Interior'} (${iI.length})</h3>`;
+        if (it.fullSet === 2) {   // v7.52: the new six (index.html FULL_SLOTS)
+          const row = (a, la, b, lb, shape) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">${tile(iI[a], shape, la)}${tile(iI[b], shape, lb)}</div>`;
+          out += row(0, 'Upper Spine', 1, 'Lower Spine', '4/3') + row(2, 'Back Top Left', 3, 'Back Top Right', '3/4') + row(4, 'Back Bottom Left', 5, 'Back Bottom Right', '3/4');
+        } else {
         out += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${tile(iI[3], '1/1', 'Ext Top Staple', 'grid-column:1;grid-row:1')}${tile(iI[5], null, 'Interior Staples', 'grid-column:2;grid-row:1 / span 2', true)}${tile(iI[4], '1/1', 'Ext Bottom Staple', 'grid-column:1;grid-row:2')}</div>`;
         if (iI[0]) out += `<div style="margin-top:6px">${tile(iI[0], '5/1', 'Top Pages')}</div>`;
         if (iI[1]) out += `<div style="margin-top:6px">${tile(iI[1], '4/1', 'Outer Edge')}</div>`;
         if (iI[2]) out += `<div style="margin-top:6px">${tile(iI[2], '5/1', 'Bottom Pages')}</div>`;
+        }
       }
       // Restoration: shares the square + Outer Edge 4:1; UV + interior-cover pairs kept.
       const rI = it.restorationImages;
@@ -3995,7 +4000,7 @@ const CAT_FIELDS = [
   'truthGraded','truthGrade','truthService',
   'fullAssessmentNotes','restorationReport','keyInfo','cgcNotes','askingPrice',
   'roboGradeDate','dateAdded','images','cornerImages','interiorCoverImages',
-  'interiorImages','restorationImages','_userName','_userEmail'
+  'interiorImages','fullSet','restorationImages','_userName','_userEmail'
 ].join(',');
 
 // The orderings, in Matt's order. 'title' is the default.
@@ -4049,6 +4054,7 @@ const _CAT_MAIN_LABELS = ['Front Cover', 'Back Cover', 'Interior / Page Quality'
 const _CAT_CORNER_LABELS = ['Top Left', 'Top Right', 'Bottom Left', 'Bottom Right'];
 const _CAT_IC_LABELS = ['Interior Front', 'Interior Back'];
 const _CAT_INT_LABELS = ['Top Pages', 'Outer Edge', 'Bottom Pages', 'Ext Top Staple', 'Ext Bottom Staple', 'Interior Staples'];
+const _CAT_FULL2_LABELS = ['Upper Spine', 'Lower Spine', 'Back Top Left', 'Back Top Right', 'Back Bottom Left', 'Back Bottom Right'];
 const _CAT_RESTO_LABELS = ['UV Front', 'UV Back', 'Ext Top Staple', 'Ext Bottom Staple', 'Outer Edge', 'Interior Front', 'Interior Back', 'Interior Staples'];
 let _catAccounts = null;      // uid -> { name, email, code }
 let _catFmvKeys = null;       // Set of fmv keys that HAVE a curve
@@ -4278,7 +4284,7 @@ function _catRow(x) {
     // lists one issue's copies, so this is a handful of images, not 4,500.
     thumb: urls(x.images)[0] || '',
     imgMain: urls(x.images), imgCorner: urls(x.cornerImages),
-    imgIC: urls(x.interiorCoverImages), imgInt: urls(x.interiorImages),
+    imgIC: urls(x.interiorCoverImages), imgInt: urls(x.interiorImages), fullSet: x.fullSet,
     imgResto: urls(x.restorationImages),
     // Ground truth (S22): set by hand in the catalogue, not inferred from the slab.
     truthGraded: !!x.truthGraded,
@@ -4763,7 +4769,7 @@ function _catCard(r) {
     ${_catImgGroup('Images', r.imgMain, _CAT_MAIN_LABELS)}
     ${_catImgGroup('Corner Macros', r.imgCorner, _CAT_CORNER_LABELS, 'tall')}
     ${_catImgGroup('Interior Covers', r.imgIC, _CAT_IC_LABELS, 'spread')}
-    ${_catImgGroup('Interior', r.imgInt, _CAT_INT_LABELS)}
+    ${r.fullSet === 2 ? _catImgGroup('Full', r.imgInt, _CAT_FULL2_LABELS) : _catImgGroup('Interior', r.imgInt, _CAT_INT_LABELS)}
     ${_catImgGroup('Restoration', r.imgResto, _CAT_RESTO_LABELS)}
     <div style="margin-top:12px;text-align:right">
       <button data-cat-del="${ref}" style="padding:5px 12px;font-size:11px;background:#3a1a1a;color:#e85050;border:1px solid #5a2a2a;border-radius:7px;cursor:pointer">Delete this entry</button>

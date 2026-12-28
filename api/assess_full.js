@@ -35,7 +35,12 @@
 //
 // =============================================================================
 import { ROBOGRADE_VERSION, GRADING_EPOCH } from '../lib/version.js';
-import { PRIMARY_MODEL, ratesFor, costOf } from '../lib/model.js';
+import { PRIMARY_MODEL, MAIN_EFFORT, ratesFor, costOf } from '../lib/model.js';
+// v7.52: the Full as a review of six new close-ups. The older prompt below still serves the
+// installed apps, and books shot with the old six (interior_staple, outer_edge and so on).
+import { buildMainPrefix } from '../lib/main_prompt.js';
+import { reviewList } from '../lib/deep_prompt.js';
+import { FULL_KEYS_V2, FULL_LABELS_V2, fullReviewRules, fullReviewContent, mergeFull, fetchRefBack } from '../lib/full_prompt.js';
 import { anthropicWithRetry } from '../lib/anthropic_retry.js';
 import { computeScoreCeilingPenalty, mergePhotograder, PHOTOGRADER_RUBRIC_CLOSEUP } from '../lib/photograder.js';
 import { enforceCgcGrade } from '../lib/grade_definitions.js';
@@ -308,7 +313,12 @@ export default async function handler(req, res) {
     priorConditionAssessment = '',// the existing Condition Assessment text to integrate into
     priorDefectNotes = '',        // the existing Defect Notes (bullets), for context
     initialAssessment = null,     // optional: the initial assessment JSON for context
-    photograder = null            // S21: the running Photograder record (prior tiers)
+    photograder = null,           // S21: the running Photograder record (prior tiers)
+    // v7.52, new six only:
+    backCover = null,             // Main's back cover: scale, and the same-book check
+    interiorPhoto = null,         // Main's interior photo: usually the centerfold, so the staples
+    issueDate = '', publisher = '', printing = '',
+    retakeOf = null               // timing key of the Full this is the free retake of
   } = req.body || {};
 
   // Eligibility check 1: FMV gate — Deep-list mega-key OR FMV tier >= 6 ($500+).
@@ -345,9 +355,13 @@ export default async function handler(req, res) {
   // three structural slots that every binding requires.
   const REQUIRED_ALWAYS = [ 'top_pages', 'outer_edge', 'bottom_pages' ];
   const _keys = Array.isArray(slotKeys) && slotKeys.length ? slotKeys : FULL_SLOTS.map(s => s.key);
-  const _badKey = _keys.find(k => !SPEC_BY_KEY[k]);
+  const _v2 = _keys.some(k => FULL_KEYS_V2.includes(k));
+  if (_v2 && (_keys.length !== 6 || FULL_KEYS_V2.some(k => !_keys.includes(k)))) {
+    return sseError(400, { error: 'WRONG_SLOT_KEYS', message: 'Full Assessment needs all six close-ups.', requiredSlots: 6 });
+  }
+  const _badKey = _v2 ? null : _keys.find(k => !SPEC_BY_KEY[k]);
   const _dupe = _keys.length !== new Set(_keys).size;
-  const _missing = REQUIRED_ALWAYS.filter(k => !_keys.includes(k));
+  const _missing = _v2 ? [] : REQUIRED_ALWAYS.filter(k => !_keys.includes(k));
   if (_badKey || _dupe || _missing.length || _keys.length > FULL_SLOT_COUNT) {
     return sseError(400, {
       error: 'WRONG_SLOT_KEYS',
@@ -397,7 +411,23 @@ export default async function handler(req, res) {
   let _creditDebited = false;
   let _creditsRemaining = null;
   let _unlimitedCov = null;
-  try {
+  // ONE FREE RETAKE. A Full that could not use some of the photos offers it, on its own log row
+  // (retakeOffered). It can be claimed once, by the same user, within 60 days. A retake never
+  // offers another, so nobody is sent round in circles and no book costs us more than two calls.
+  let _retake = null;
+  if (_v2 && typeof retakeOf === 'string' && /^full_[\w]+$/.test(retakeOf)) {
+    try {
+      const _db = await getAdminDb(), _ref = _db.collection('assessment_timings').doc(retakeOf);
+      const _okd = await _db.runTransaction(async tx => {
+        const d = (await tx.get(_ref)).data();
+        if (!d || d.uid !== _fullUid || d.retakeOffered !== true || d.retakeUsed || Date.now() - Date.parse(d.createdAt) > 60 * 864e5) return false;
+        tx.update(_ref, { retakeUsed: true }); return true;
+      });
+      if (_okd) _retake = _ref;
+    } catch (e) { console.error('[full] retake check failed:', e && e.message); }
+    if (!_retake) return sseError(409, { error: 'RETAKE_USED', message: 'The free retake for this book has already been used.' });
+  }
+  if (!_retake) try {
     const _r = await reserveCredit(await getCreditDb(), _fullUid, {
       cost: _CREDIT_COST,
       debit: req.body && req.body.serverCredits === true,
@@ -414,6 +444,7 @@ export default async function handler(req, res) {
     console.error('[credits:full] unexpected reserve failure (continuing):', e);
   }
   async function _refundIfDebited(why) {
+    if (_retake) { const _ref = _retake; _retake = null; try { await _ref.update({ retakeUsed: false }); } catch (e) { console.error('[full] could not hand the retake back:', e && e.message); } }
     if (!_creditDebited) return;
     _creditDebited = false;
     console.log('[credits:full] refunding —', why);
@@ -442,7 +473,7 @@ export default async function handler(req, res) {
     exterior_bottom_staple: 'Same as above for the BOTTOM hidden staple. Square-bound: no staple is visible from outside and none should be reported as missing. Look for a bump, split, exposed metal or rust staining at the cover.'
   };
   const orderedSpecs = _keys.map(k => {
-    const spec = SPEC_BY_KEY[k];
+    const spec = SPEC_BY_KEY[k] || { key: k, label: FULL_LABELS_V2[k], exam: '' };
     return (_binding === 'square' && SQUARE_EXAM[k]) ? Object.assign({}, spec, { exam: SQUARE_EXAM[k] }) : spec;
   });
   const slotList = orderedSpecs.map((s, i) => `${i + 1}. ${s.label} (image ${i + 1}): ${s.exam}`).join('\n');
@@ -563,6 +594,23 @@ Rules:
       }]
     };
 
+    if (_v2) {
+      const _ia = (initialAssessment && typeof initialAssessment === 'object') ? initialAssessment : {};
+      const _list = reviewList(_ia.defects).map((d, i) => `  ${i + 1}. ` + [d.category, d.type, d.location, d.measurement, d.severity || 'note only'].filter(Boolean).join(' · ')).join('\n');
+      const _refBack = await fetchRefBack({ title, issue: issueNumber, issueDate }, process.env.APP_URL || 'https://robograder.app');
+      phaseTimings.refBack = !!_refBack;
+      _antBody.output_config = { effort: MAIN_EFFORT };
+      _antBody.system = [{ type: 'text', text: buildMainPrefix(null), cache_control: { type: 'ephemeral', ttl: '1h' } }, { type: 'text', text: fullReviewRules(PHOTOGRADER_RUBRIC_CLOSEUP) }];
+      _antBody.messages = [{ role: 'user', content: fullReviewContent({
+        blocks: Object.fromEntries(_keys.map((k, i) => [k, imageBlocks[i]])),
+        backCover: toImageBlock(backCover), interiorPhoto: toImageBlock(interiorPhoto), refBack: _refBack,
+        book: [title, issueNumber ? '#' + issueNumber : '', issueDate, publisher, printing].filter(Boolean).join(', '),
+        pageQuality: initialPageQuality, list: _list, binding: _binding
+      }) }];
+    }
+    const _antHeaders = { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01',
+      ...(_v2 ? { 'anthropic-beta': 'extended-cache-ttl-2025-04-11' } : {}) };
+
     let text;
     let _inputTokens = null, _outputTokens = null, _cacheReadInputTokens = null;
     let _cacheCreationInputTokens = null, _stopReason = null, _responseModel = null;
@@ -579,11 +627,7 @@ Rules:
         streamResponse = await anthropicWithRetry(
           () => fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-api-key': apiKey,
-              'anthropic-version': '2023-06-01'
-            },
+            headers: _antHeaders,
             body: JSON.stringify(_antBody),
             signal: ctrl.signal
           }),
@@ -597,6 +641,7 @@ Rules:
       if (!streamResponse.ok) {
         clearTimeout(_streamTimeout);
         const errBody = await streamResponse.text();
+        await _refundIfDebited('full: model error ' + streamResponse.status);
         sseError(500, { error: 'Anthropic API error: ' + errBody, _diagnostics: { phaseTimings, primaryNotOk: true } });
         return;
       }
@@ -630,11 +675,11 @@ Rules:
             accumulated += chunk;
             // Phase 2 fires when the model has produced the verification verdict.
             // Phase 3 fires when imageIssues array appears (or stream ends).
-            if (!phasesEmitted.has(2) && accumulated.includes('"verified"')) {
+            if (!phasesEmitted.has(2) && accumulated.includes(_v2 ? '"add"' : '"verified"')) {
               sseEvent('phase', { phase: 2, name: 'verifying' });
               phasesEmitted.add(2);
             }
-            if (!phasesEmitted.has(3) && accumulated.includes('"imageIssues"')) {
+            if (!phasesEmitted.has(3) && accumulated.includes(_v2 ? '"fullAssessment"' : '"imageIssues"')) {
               sseEvent('phase', { phase: 3, name: 'confirming' });
               phasesEmitted.add(3);
             }
@@ -668,11 +713,7 @@ Rules:
         response = await anthropicWithRetry(
           () => fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-api-key': apiKey,
-              'anthropic-version': '2023-06-01'
-            },
+            headers: _antHeaders,
             body: JSON.stringify(_antBody),
             signal: ctrl.signal
           }),
@@ -684,6 +725,7 @@ Rules:
       phaseDelta('primaryCallMs', _primaryStart);
       if (!response.ok) {
         const err = await response.text();
+        await _refundIfDebited('full: model error ' + response.status);
         return res.status(500).json({ error: 'Anthropic API error: ' + err, _diagnostics: { phaseTimings, primaryNotOk: true } });
       }
       const data = await response.json();
@@ -722,6 +764,24 @@ Rules:
       return res.status(500).json(errPayload);
     }
     phaseDelta('primaryParseMs', _primaryParseStart);
+
+    let _merged = null;
+    if (_v2) {
+      if (parsed.sameBook === false) {
+        await _refundIfDebited('full: different book');
+        const _mm = { gateResult: 'IMAGE_MISMATCH', gateReason: String(parsed.mismatchReason || '').trim()
+          || "These close-ups don't appear to be the same comic as the one you assessed. Re-take the photos of that book and try again.", _diagnostics: { phaseTimings } };
+        if (wantsSSE) { sseEvent('result', _mm); try { res.end(); } catch (e) {} return; }
+        return res.status(200).json(_mm);
+      }
+      const _ia = (initialAssessment && typeof initialAssessment === 'object') ? initialAssessment : {};
+      _merged = mergeFull(parsed, { priorGrade: predictedGrade, backScore: _ia.backScore, spineScore: _ia.spineScore });
+      // Hand the rest of this function what the older prompt used to return.
+      parsed = { ...parsed, grade: _merged.grade, fullDefects: _merged.add, imageIssues: _merged.imageIssues,
+        aiAssessment: typeof priorConditionAssessment === 'string' ? priorConditionAssessment : '',
+        slotFindings: FULL_KEYS_V2.map(k => ({ slot: k, observations: String((parsed.photos || {})[k] || 'ok') })),
+        interiorComplete: !_merged.imageIssues.length, trimmingSuspected: false, fullAssessmentNotes: '' };
+    }
 
     // S15 May 30: parse the grade-bearing Full Assessment response. This is no
     // longer a verified/rejected verdict — it's an actual (lighter) assessment
@@ -854,6 +914,8 @@ Rules:
       // re-assess and through a Batch, none of which ever see these six images
       // and none of which could therefore re-derive them.
       fullDefects: _fullDefects,
+      ...(_merged ? { backScore: _merged.backScore, spineScore: _merged.spineScore, retakeOffered: _merged.imageIssues.length > 0 && !_retake } : {}),
+      restorationFlags: Array.isArray(parsed.restorationFlags) ? parsed.restorationFlags.map(String).slice(0, 8) : [],
       photograder: _fullPG,
       _diagnostics: { phaseTimings }
     };
@@ -915,6 +977,7 @@ Rules:
           // averaging Main, Deep, Full, Batch passes and Post-Cleaning into one
           // number, which is why it could not answer "what does a Main cost".
           kind: 'full',
+          ...(_merged ? { fullSet: 2, retakeOffered: result.retakeOffered, unusablePhotos: _merged.imageIssues.map(x => x.slot + ':' + x.problem), addedDefects: _fullDefects.length, ...(_retake ? { retake: true } : {}) } : {}),
           ...(_creditDebited ? {
             creditSettled: false,
             creditPendingUid: _fullUid || null,

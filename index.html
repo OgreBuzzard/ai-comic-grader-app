@@ -1742,6 +1742,12 @@ onAuthStateChanged(auth, async user => {
     #camera-retake .crt-frame { position: relative; display: flex; min-height: 0; border: 5px solid #cc4436; border-radius: 10px; overflow: hidden; }
     #camera-retake .crt-frame img { display: block; max-width: 100%; max-height: 72vh; object-fit: contain; }
     #camera-retake .crt-frame span { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: #cc4436; color: #fff; font-weight: 800; letter-spacing: 2px; font-size: 15px; padding: 6px 14px; border-radius: 6px; }
+    #camera-retake .crt-shots { display: contents; }
+    #camera-retake.crt-after { position: fixed; z-index: 100000; }
+    #camera-retake.crt-many .crt-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-height: 76vh; overflow-y: auto; width: min(100%, 460px); }
+    #camera-retake.crt-many .crt-frame { aspect-ratio: 3 / 4; }
+    #camera-retake.crt-many .crt-frame img { width: 100%; height: 100%; max-height: none; object-fit: cover; }
+    #camera-retake.crt-many .crt-frame span { white-space: nowrap; font-size: 13px; }
     #camera-retake .crt-btns { display: flex; gap: 14px; }
     #camera-retake .crt-btns button:first-child { background: transparent; color: #fff; border: 1.5px solid #8a9a7a; }
     #camera-retake .crt-btns button:last-child { background: #b8d820; color: #14200a; }
@@ -2609,18 +2615,18 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.51";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.52";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
       // on a label is a claim about what graded the book, not about which CSS
       // fix was live that day. See lib/version.js and HOW_WE_WORK section 10a.
-      window.RG_EPOCH = window.RG_EPOCH || "7.48";
+      window.RG_EPOCH = window.RG_EPOCH || "7.52";
       (function(){
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.51");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.52");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -3672,7 +3678,37 @@ const FULL_DEEP_LIST = [ {
 // logic — shoot the first 5 by rotating the CLOSED book, then open for the last
 // interior-staple shot. slotKeys travel with the images so the server maps
 // correctly regardless of order.
-const FULL_SLOTS = [ {
+//
+// v7.52: THERE ARE TWO SETS. The six above are the OLD set, kept so books already shot with
+// them still read correctly. The NEW set is six close-ups of the outside: the spine in two
+// halves, then the four back corners. A book uses the new set unless it already holds old
+// photos (fullSetOf). Slot 0 means a different photo in each set, so always go through
+// fullKeyAt(item, i) / fullSlotIndex(key, item) and never compare a bare index.
+const FULL_SLOTS = [
+  { key: "upper_spine", label: "Upper Spine", hint: "" },
+  { key: "lower_spine", label: "Lower Spine", hint: "" },
+  { key: "back_tl", label: "Back Top Left", hint: "" },
+  { key: "back_tr", label: "Back Top Right", hint: "" },
+  { key: "back_bl", label: "Back Bottom Left", hint: "" },
+  { key: "back_br", label: "Back Bottom Right", hint: "" }
+];
+function fullSetOf(item) {
+  if (item && item.fullSet === 2) return 2;
+  return (((item && item.interiorImages) || []).some(x => x)) ? 1 : 2;
+}
+function fullSlotsOf(item) { return fullSetOf(item) === 2 ? FULL_SLOTS : FULL_SLOTS_OLD; }
+function fullKeyAt(item, i) { return (fullSlotsOf(item)[i] || {}).key; }
+// Call BEFORE writing to formData.interiorImages.
+function _stampFullSet() { if (fullSetOf(formData) === 2) formData.fullSet = 2; }
+// v7.52: a Full that could not use some photos offers one free retake of them.
+// formData.fullRetake = { key: timing key, slots: [ { i, problem, done } ] }
+function fullRetakeSlot(i) {
+  const f = formData && formData.fullRetake;
+  return (f && f.key && Array.isArray(f.slots) && f.slots.find(x => x.i === i && !x.done)) || null;
+}
+function _fullSlotReplaced(i) { const x = fullRetakeSlot(i); if (x) x.done = true; }
+const _FULL_PROBLEM_TAG = { glare: "GLARE", blurry: "BLURRY", wrong: "WRONG SPOT" };
+const FULL_SLOTS_OLD = [ {
   key: "top_pages",
   label: "Top Pages",
   hint: "Looking down at the top, close to the spine, to show interior page edges"
@@ -3700,36 +3736,13 @@ const FULL_SLOTS = [ {
 // S20 (#36): Interior Front / Interior Back moved OUT of Full and into the Deep
 // pass (captured as cornerImages[4] and [5] on raw books). Full is now 6 slots.
 
-// S16: Display order matches capture order. 5 full-width strips, then
-// interior_front + interior_back side by side, then interior_staple strip.
-// Interior Staples (slot 7) is captured portrait, auto-rotated CW at capture.
-const FULL_DISPLAY = [ {
-  key: "top_pages",
-  width: "full",
-  aspect: "5 / 1"
-}, {
-  key: "outer_edge",
-  width: "full",
-  aspect: "5 / 1"
-}, {
-  key: "bottom_pages",
-  width: "full",
-  aspect: "5 / 1"
-}, {
-  key: "exterior_top_staple",
-  width: "full",
-  aspect: "5 / 1"
-}, {
-  key: "exterior_bottom_staple",
-  width: "full",
-  aspect: "5 / 1"
-}, {
-  key: "interior_staple",
-  width: "full",
-  aspect: "5 / 1"
-} ];
-
 const FULL_GHOSTS = {
+  upper_spine: 'assets/ghosts/Upper_Spine.jpg',
+  lower_spine: 'assets/ghosts/Lower_Spine.jpg',
+  back_tl: 'assets/ghosts/Back_TopLeft_Macro.jpg',
+  back_tr: 'assets/ghosts/Back_TopRight_Macro.jpg',
+  back_bl: 'assets/ghosts/Back_BottomLeft_Macro.jpg',
+  back_br: 'assets/ghosts/Back_BottomRight_Macro.jpg',
   top_pages: 'assets/ghosts/Top_Edge.jpg',
   outer_edge: 'assets/ghosts/Outer_Edge.jpg',
   bottom_pages: 'assets/ghosts/Bottom_Edge.jpg',
@@ -3737,8 +3750,8 @@ const FULL_GHOSTS = {
   exterior_bottom_staple: 'assets/ghosts/Lower_Spine.jpg',
   interior_staple: 'assets/ghosts/Interior_Staple.jpg'
 };
-function fullSlotIndex(key) {
-  return FULL_SLOTS.findIndex(s => s.key === key);
+function fullSlotIndex(key, item) {
+  return fullSlotsOf(item).findIndex(s => s.key === key);
 }
 
 const FULL_SLOT_COUNT = 6;
@@ -3784,14 +3797,14 @@ function bindingOf(item) {
   const b = String((item && item.binding) || "").toLowerCase().trim();
   return BINDING_SLOT_KEYS[b] ? b : "saddle";
 }
-function fullRequiredKeys(item) { return BINDING_SLOT_KEYS[bindingOf(item)]; }
-function fullRequiredIdx(item) { return fullRequiredKeys(item).map(k => fullSlotIndex(k)).filter(i => i >= 0); }
+function fullRequiredKeys(item) { return fullSetOf(item) === 2 ? FULL_SLOTS.map(s => s.key) : BINDING_SLOT_KEYS[bindingOf(item)]; }   // new set: all six, whatever the binding
+function fullRequiredIdx(item) { return fullRequiredKeys(item).map(k => fullSlotIndex(k, item)).filter(i => i >= 0); }
 function fullRequiredCount(item) { return fullRequiredKeys(item).length; }
 // The slot defs the user sees, with square-bound hints swapped in.
 function fullSlotsFor(item) {
   const sq = bindingOf(item) === "square";
   return fullRequiredIdx(item).map(i => {
-    const s = FULL_SLOTS[i];
+    const s = fullSlotsOf(item)[i];
     return (sq && SQUARE_STAPLE_HINTS[s.key]) ? Object.assign({}, s, { hint: SQUARE_STAPLE_HINTS[s.key] }) : s;
   });
 }
@@ -4405,10 +4418,8 @@ function _slotWantsZoom(kind, slotIndex, isCard) {
   if (isCard) return true;
   if (kind === "main") return false;
   if (kind === "interior") {
-    return slotIndex === fullSlotIndex("top_pages")
-        || slotIndex === fullSlotIndex("bottom_pages")
-        || slotIndex === fullSlotIndex("exterior_top_staple")
-        || slotIndex === fullSlotIndex("exterior_bottom_staple");
+    const _k = fullKeyAt(formData, slotIndex);
+    return !!_k && _k !== "outer_edge" && _k !== "interior_staple";   // every new slot is a close-up
   }
   if (kind === "restoration") return !!CAMERA_SLOT_ZOOM_RESTORATION[slotIndex];
   return false;
@@ -4419,10 +4430,8 @@ function _slotWantsMacroFocus(kind, slotIndex, isCard) {
   if (kind === "corner" || kind === "signature") return true;
   if (kind === "carddeep" || isCard) return slotIndex === 2 || slotIndex === 3;
   if (kind === "interior") {
-    return slotIndex === fullSlotIndex("top_pages")
-        || slotIndex === fullSlotIndex("bottom_pages")
-        || slotIndex === fullSlotIndex("exterior_top_staple")
-        || slotIndex === fullSlotIndex("exterior_bottom_staple");
+    const _k = fullKeyAt(formData, slotIndex);
+    return !!_k && _k !== "outer_edge" && _k !== "interior_staple";   // every new slot is a close-up
   }
   if (kind === "restoration") return !!CAMERA_SLOT_ZOOM_RESTORATION[slotIndex];
   return false;
@@ -4468,9 +4477,9 @@ function isFullAssessmentEligible(item) {
   // (shared/Notes/DEEP_FULL_UNLOCK_RATES_2026-12-01.md). History: 7 ($1000+)
   // -> 6 ($500+) -> 4 ($100+, v6.32) -> 5. A completeness pass, never refunded.
   // PAIRED with FULL_MIN_FMV_TIER in api/assess_full.js - change both.
-  if (fmvTierOf(item) >= 5) return { slots: FULL_SLOT_COUNT, slotDefs: FULL_SLOTS, reason: "fmv-tier5" };
+  if (fmvTierOf(item) >= 5) return { slots: FULL_SLOT_COUNT, slotDefs: fullSlotsOf(item), reason: "fmv-tier5" };
   // S22: near-perfect books qualify too — the perfect-10 path, refunded if it stays 9.5.
-  if (isNearPerfectForFull(item)) return { slots: FULL_SLOT_COUNT, slotDefs: FULL_SLOTS, reason: "near-perfect" };
+  if (isNearPerfectForFull(item)) return { slots: FULL_SLOT_COUNT, slotDefs: fullSlotsOf(item), reason: "near-perfect" };
   return null;
 }
 
@@ -5343,7 +5352,7 @@ async function migrateComicsToItems() {
   }
 }
 
-const COMIC_DATA_FIELDS = [ "title", "issue", "issueDate", "publisher", "printing", "addedLabelNotes", "grade", "pageQuality", "cgcGrade", "cgcCert", "cgcNotes", "psaGrade", "psaCert", "psaNotes", "assessedCGCGrade", "assessedPSAGrade", "predictedGrade", "gradeAtCeiling", "keyInfo", "graderNotes", "aiGraderNotes", "aiAssessment", "roboGrade", "highGradeTier", "highGradeUnlocked", "highGradeReason", "restorationCheckTier", "restorationReport", "restorationFlag", "restorationHighConfidence", "restorationCheckRan", "uvCheckRuns", "enhance", "slabbingDate", "assessmentHistory", "fullAssessmentRan", "fullUnlockReason", "deepAssessmentRan", "binding", "bindingBasis", "fullAssessmentNotes", "fullInteriorComplete", "fullTrimmingSuspected", "referenceImageUrl", "referenceVolume", "referenceYear", "referenceComparison", "referenceBackImageUrl", "refDebug", "deepUnlocked", "fullUnlocked", "restorationUnlocked", "deepRefundUsed", "deepRefundAt", "fullRefundUsed", "insertImages", "couponImages", "userDefectImages", "insertMeta", "couponMeta", "insertFinding", "signatureFinding", "couponFinding", "couponQualified", "inPrintQueue", "signatures", "gradeRevisionReason", "photograderPreFull", "format", "adultContent", "cleanUnlocked", "cleanAssessmentRan", "cleanRuns", "cleanBeforeImages", "cleanBeforeMeta", "cleanBeforeResult", "cleanAfterImages", "cleanAfterMeta", "cleanAfterResult", "cleanComparison", "conciergeGate", "batchNote" ];
+const COMIC_DATA_FIELDS = [ "title", "issue", "issueDate", "publisher", "printing", "addedLabelNotes", "grade", "pageQuality", "cgcGrade", "cgcCert", "cgcNotes", "psaGrade", "psaCert", "psaNotes", "assessedCGCGrade", "assessedPSAGrade", "predictedGrade", "gradeAtCeiling", "keyInfo", "graderNotes", "aiGraderNotes", "aiAssessment", "roboGrade", "highGradeTier", "highGradeUnlocked", "highGradeReason", "restorationCheckTier", "restorationReport", "restorationFlag", "restorationHighConfidence", "restorationCheckRan", "uvCheckRuns", "enhance", "slabbingDate", "assessmentHistory", "fullAssessmentRan", "fullUnlockReason", "deepAssessmentRan", "binding", "bindingBasis", "fullAssessmentNotes", "fullInteriorComplete", "fullTrimmingSuspected", "referenceImageUrl", "referenceVolume", "referenceYear", "referenceComparison", "referenceBackImageUrl", "refDebug", "deepUnlocked", "fullUnlocked", "restorationUnlocked", "deepRefundUsed", "deepRefundAt", "fullRefundUsed", "insertImages", "couponImages", "userDefectImages", "insertMeta", "couponMeta", "insertFinding", "signatureFinding", "couponFinding", "couponQualified", "inPrintQueue", "signatures", "gradeRevisionReason", "photograderPreFull", "format", "adultContent", "cleanUnlocked", "cleanAssessmentRan", "cleanRuns", "cleanBeforeImages", "cleanBeforeMeta", "cleanBeforeResult", "cleanAfterImages", "cleanAfterMeta", "cleanAfterResult", "cleanComparison", "conciergeGate", "batchNote", "fullSet", "fullRetake", "fullBase" ];
 
 const COMIC_DROP_FIELDS = [ "press", "uv", "clean" ];
 
@@ -8259,7 +8268,7 @@ function showDetail(id) {
   if (isFullAssessmentComplete(selected)) {
     const interior = selected.interiorImages || [];
     if (interior.some(u => u)) {
-      html += `<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n        <div style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">FULL ASSESSMENT — INTERIOR &amp; STRUCTURE</div>\n        ${renderFullSlotGrid(interior, {editable: false, comicId: selected.id, item: selected})}\n      </div>`;
+      html += `<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n        <div style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">FULL ASSESSMENT — ${fullSetOf(selected) === 2 ? "SPINE &amp; BACK" : "INTERIOR &amp; STRUCTURE"}</div>\n        ${renderFullSlotGrid(interior, {editable: false, comicId: selected.id, item: selected})}\n      </div>`;
     }
   }
   html += _cleanCard;
@@ -9245,8 +9254,22 @@ function _lbCloseupDefectsHTML(item, g, gi) {
     head = (back ? "Interior back" : "Interior front") + " defects";
     rows = _lbDefRowsFor(item, (d, loc) => (back ? _LB_IBC_RE : _LB_IFC_RE).test(loc));
   } else if (g === "full" && gi != null) {
-    const key = (FULL_SLOTS[gi] || {}).key;
-    if (key === "top_pages") { head = "Top edge defects"; rows = _lbDefRowsFor(item, (d, loc) => /\btop\s+edge\b/i.test(loc)); }
+    const key = fullKeyAt(item, gi);
+    const _bc = ["back_tl", "back_tr", "back_bl", "back_br"].indexOf(key);
+    if (_bc >= 0) {
+      head = "Back " + _LB_CORNER_RE[_bc][1].toLowerCase() + " defects";
+      rows = _lbDefRowsFor(item, (d, loc) => String(d.category || "") === "Back" && _LB_CORNER_RE[_bc][0].test(loc));
+    }
+    else if (key === "upper_spine" || key === "lower_spine") {
+      const up = key === "upper_spine";
+      head = (up ? "Upper" : "Lower") + " spine defects";
+      rows = _lbDefRowsFor(item, (d, loc, both) => {
+        if (String(d.category || "") !== "Spine" && !_LB_STAPLE_RE.test(both)) return false;
+        const saysTop = /\b(top|upper)\b/i.test(loc), saysBottom = /\b(bottom|lower)\b/i.test(loc);
+        return saysTop === saysBottom || (up ? saysTop : saysBottom);   // not placed, or both ends: show on both
+      });
+    }
+    else if (key === "top_pages") { head = "Top edge defects"; rows = _lbDefRowsFor(item, (d, loc) => /\btop\s+edge\b/i.test(loc)); }
     else if (key === "outer_edge") { head = "Outer edge defects"; rows = _lbDefRowsFor(item, (d, loc) => /\b(outer|right)\s+edge\b/i.test(loc)); }
     else if (key === "bottom_pages") { head = "Bottom edge defects"; rows = _lbDefRowsFor(item, (d, loc) => /\bbottom\s+edge\b/i.test(loc)); }
     else if (key === "exterior_top_staple" || key === "exterior_bottom_staple") {
@@ -16430,7 +16453,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.51"),
+      appVersion: (window.RG_GRADING_VERSION || "7.52"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -17537,7 +17560,7 @@ function _decorateCostTags() {
   const unl = typeof _unlimitedOn === "function" && _unlimitedOn();
   _COST_TAGS.forEach(([ sel, cost ]) => {
     document.querySelectorAll(sel).forEach(btn => {
-      const want = cost === "free" ? "free" : (unl ? "" : String(cost));
+      const want = cost === "free" || btn.dataset.free === "1" ? "free" : (unl ? "" : String(cost));
       const cur = btn.querySelector(":scope > .rg-cost-tag");
       if ((cur ? cur.dataset.cost : "") === want) return;
       if (cur) cur.remove();
@@ -18327,9 +18350,11 @@ function renderForm() {
     const interior = formData.interiorImages || [];
     const filled = fullFilledCount(formData);
     const ready = filled === N && !assessing;
-    const blurb = _fullDone ? `Full Assessment has run on this book. You can replace any photo below and re-run to update the interior/structure findings.` : `This book qualifies for Full Assessment. Add all ${N} named photos below — each documents a specific part of the book's structure and page completeness. Once all ${N} are added, Full Assessment runs a deeper confirmation of the grade.`;
-    const btnLabel = assessing ? "Assessing…" : _fullDone ? `RE-RUN FULL ASSESSMENT${filled < N ? ` (${filled}/${N})` : ""}` : `FULL ASSESSMENT${filled < N ? ` (${filled}/${N})` : ""}`;
-    return `\n          <div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n            <div id="full-staple-section" style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">FULL ASSESSMENT - EDGES AND STAPLES</div>\n            <div style="font-size:11px;color:#9a9a8a;margin-bottom:10px;line-height:1.5">Checks for staple wear and missing pages. For a near-perfect book, this is the pass that can confirm a perfect 10. For any other book it confirms the grade and can only lower it if a previously-unseen defect is revealed.</div>\n            ${renderFullSlotGrid(interior, {editable: true})}\n            <input id="interior-photo-input" type="file" accept="image/*" multiple onchange="handleInteriorImages(event)" style="display:none">\n            <div style="display:flex;justify-content:center;margin-top:12px">\n              <button id="full-assess-btn" class="rg-btn rg-btn-assess rg-btn-gold${assessing ? ' assessing' : ''}" onclick="submitFullAssessment()" ${ready ? "" : "disabled"}>\n                ${btnLabel}\n              </button>\n            </div>\n          </div>\n        `;
+    const _left = ((formData.fullRetake && formData.fullRetake.slots) || []).filter(x => !x.done).length;
+    const _free = !!(formData.fullRetake && formData.fullRetake.key);
+    const _new = fullSetOf(formData) === 2;
+    const btnLabel = assessing ? "Assessing…" : _free ? (_left ? `RETAKE ${_left} PHOTO${_left > 1 ? "S" : ""}` : "RUN AGAIN") : _fullDone ? `RE-RUN FULL ASSESSMENT${filled < N ? ` (${filled}/${N})` : ""}` : `FULL ASSESSMENT${filled < N ? ` (${filled}/${N})` : ""}`;
+    return `\n          <div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n            <div id="full-staple-section" style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">FULL ASSESSMENT - ${_new ? "SPINE AND BACK" : "EDGES AND STAPLES"}</div>\n            <div style="font-size:11px;color:#9a9a8a;margin-bottom:10px;line-height:1.5">${_new ? "A close look at the spine, staples and back corners." : "Checks for staple wear and missing pages."} For a near-perfect book, this is the pass that can confirm a perfect 10. For any other book it confirms the grade and can only lower it if a previously-unseen defect is revealed.</div>\n            ${renderFullSlotGrid(interior, {editable: true})}\n            <input id="interior-photo-input" type="file" accept="image/*" multiple onchange="handleInteriorImages(event)" style="display:none">\n            <div style="display:flex;justify-content:center;margin-top:12px">\n              <button id="full-assess-btn" ${_free ? 'data-free="1" ' : ""}class="rg-btn rg-btn-assess rg-btn-gold${assessing ? ' assessing' : ''}" onclick="submitFullAssessment()" ${ready && !_left ? "" : "disabled"}>\n                ${btnLabel}\n              </button>\n            </div>\n          </div>\n        `;
   })()}\n      ${(() => {
     if (!showRestorationTier(formData)) return "";
     if (isRestorationCheckComplete(formData)) {
@@ -18488,24 +18513,28 @@ function buildRoboGradeDisplay(rg, comic, opts) {
 function renderFullSlotGrid(interior, opts) {
   const editable = !!(opts && opts.editable);
   const comicId = opts && opts.comicId;
+  const _item = (opts && opts.item) || formData;
   const cell = (key, aspect, o) => {
     o = o || {};
-    const i = fullSlotIndex(key);
+    const i = fullSlotIndex(key, _item);
     // v5.28: on a square-bound book the two exterior slots keep their position
     // but change their job, so take the def from fullSlotsFor() when it has one.
-    const _sq = fullSlotsFor((opts && opts.item) || formData).find(x => x.key === key);
-    const slot = _sq || FULL_SLOTS[i];
+    const _sq = fullSlotsFor(_item).find(x => x.key === key);
+    const slot = _sq || fullSlotsOf(_item)[i];
+    // Same red frame and tag as the camera's own retake card.
+    const _bad = editable && fullRetakeSlot(i);
+    const badTag = _bad ? `<div style="position:absolute;inset:0;border:4px solid #cc4436;border-radius:inherit;pointer-events:none"></div><span style="position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:#cc4436;color:#fff;font-weight:800;letter-spacing:1.5px;font-size:12px;padding:4px 10px;border-radius:5px;white-space:nowrap;pointer-events:none">${_FULL_PROBLEM_TAG[_bad.problem] || "RETAKE"}</span>` : "";
     const img = (interior || [])[i];
     const dim = o.fill ? 'height:100%' : ('aspect-ratio:' + aspect);
     const extra = o.extra ? (';' + o.extra) : '';
     const labelTag = `<div style="position:absolute;top:4px;left:6px;font-size:9px;font-weight:700;color:#fff;background:rgba(184,134,11,0.85);padding:2px 6px;border-radius:3px;letter-spacing:0.04em">${slot.label.toUpperCase()}</div>`;
     if (editable) {
       if (img) {
-        return `<div class="drag-slot" draggable="true" style="${dim};position:relative;overflow:hidden${extra}" ondragstart="interiorDragStart(event,${i})" ondragover="dragOver(event)" ondragleave="dragLeave(event)" ondrop="interiorDropSlot(event,${i})" onclick="tapSlot(${i},'interior')"><img src="${img}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">${labelTag}<button class="slot-edit" onclick="event.stopPropagation();openCropper('interior',${i})" aria-label="Crop photo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M7 1 V17 H23"/><path d="M1 7 H17 V23"/></svg></button><button class="slot-x" onclick="event.stopPropagation();removeInteriorImg(${i})">×</button></div>`;
+        return `<div class="drag-slot" draggable="true" style="${dim};position:relative;overflow:hidden${extra}" ondragstart="interiorDragStart(event,${i})" ondragover="dragOver(event)" ondragleave="dragLeave(event)" ondrop="interiorDropSlot(event,${i})" onclick="tapSlot(${i},'interior')"><img src="${img}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">${labelTag}${badTag}<button class="slot-edit" onclick="event.stopPropagation();openCropper('interior',${i})" aria-label="Crop photo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M7 1 V17 H23"/><path d="M1 7 H17 V23"/></svg></button><button class="slot-x" onclick="event.stopPropagation();removeInteriorImg(${i})">×</button></div>`;
       }
       const hint = (o.strip && slot.hint) ? `<div style="font-size:9px;font-weight:500;margin-top:1px;line-height:1.2;color:#2a2a2a">${slot.hint}</div>` : '';
       const ghost = FULL_GHOSTS[key] ? `<img src="${FULL_GHOSTS[key]}" alt="" loading="lazy" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.7">` : '';
-      return `<div class="drag-slot" style="padding:0;background:none;${dim};position:relative;overflow:hidden${extra}" ondragover="dragOver(event)" ondragleave="dragLeave(event)" ondrop="interiorDropSlot(event,${i})" onclick="tapSlot(${i},'interior')">${ghost}<div style="position:absolute;top:6px;left:6px;max-width:${(key === 'exterior_top_staple' || key === 'exterior_bottom_staple') ? 'calc(100% - 12px)' : '58%'};background:rgba(255,255,255,0.85);color:#1a1a1a;padding:3px 8px;border-radius:4px;text-align:left"><div style="font-size:11px;font-weight:800;letter-spacing:0.4px">${slot.label.toUpperCase()}</div>${hint}<div style="font-size:9px;font-weight:600;opacity:0.7;margin-top:1px">Tap to add</div></div></div>`;
+      return `<div class="drag-slot" style="padding:0;background:none;${dim};position:relative;overflow:hidden${extra}" ondragover="dragOver(event)" ondragleave="dragLeave(event)" ondrop="interiorDropSlot(event,${i})" onclick="tapSlot(${i},'interior')">${ghost}<div style="position:absolute;top:6px;left:6px;max-width:${!o.strip ? 'calc(100% - 12px)' : '58%'};background:rgba(255,255,255,0.85);color:#1a1a1a;padding:3px 8px;border-radius:4px;text-align:left"><div style="font-size:11px;font-weight:800;letter-spacing:0.4px">${slot.label.toUpperCase()}</div>${hint}<div style="font-size:9px;font-weight:600;opacity:0.7;margin-top:1px">Tap to add</div></div></div>`;
     }
     if (!img) return "";
     const imgAttrs = `loading="lazy" decoding="async" onload="window.forceImgReflow(this)"`;
@@ -18516,9 +18545,12 @@ function renderFullSlotGrid(interior, opts) {
   //   square  the interior macro is gone, so the two exterior shots sit side by
   //           side and are aimed at cover penetration, not at the staple itself
   //   none    no staple block at all
-  const _item = (opts && opts.item) || formData;
   const _need = new Set(fullRequiredKeys(_item));
   let html = '';
+  if (_need.has('back_tl')) {
+    const row = (a, b, shape) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">${cell(a, shape)}${cell(b, shape)}</div>`;
+    return row('upper_spine', 'lower_spine', '4 / 3') + row('back_tl', 'back_tr', '3 / 4') + row('back_bl', 'back_br', '3 / 4');
+  }
   if (_need.has('interior_staple')) {
     // v7.01, Matt: the block is 4:3 (was 1:1), so each exterior staple is 4:3
     // (was 1:1) and Interior Staples, two rows tall, is 2:3 (was ~1:2).
@@ -19088,7 +19120,7 @@ function autocropModeFor(type, index, isCard) {
   if (type === "main") return (index === 0 || index === 1) ? "cover" : "loose";
   if (type === "interiorCover") return "loose";
   if (type === "interior") {
-    const k = (FULL_SLOTS[index] || {}).key;
+    const k = fullKeyAt(formData, index);
     return (k === "top_pages" || k === "outer_edge" || k === "bottom_pages") ? "loose" : null;
   }
   return null;
@@ -19865,10 +19897,11 @@ function _assignCommitInteriorCovers(slotsArr) {
 // FULL_SLOTS order. Scatter back through the index map; never write positionally,
 // or a 3-slot glue-bound book would drop its Outer Edge into the staple slot.
 function _assignCommitInterior(slotsArr) {
+  _stampFullSet();
   const imgs = [ ...(formData.interiorImages || []) ];
   while (imgs.length < FULL_SLOT_COUNT) imgs.push(null);
   imgs.length = FULL_SLOT_COUNT;
-  fullRequiredIdx(formData).forEach((storeIdx, k) => { imgs[storeIdx] = slotsArr[k] || null; });
+  fullRequiredIdx(formData).forEach((storeIdx, k) => { if (imgs[storeIdx] !== (slotsArr[k] || null)) _fullSlotReplaced(storeIdx); imgs[storeIdx] = slotsArr[k] || null; });
   formData.interiorImages = imgs; formData._imagesChanged = true; renderForm();
 }
 
@@ -20099,6 +20132,8 @@ function interiorDropSlot(e, target) {
 function removeInteriorImg(i) {
   const entry = isFullAssessmentEligible(formData);
   if (!entry) return;
+  _stampFullSet();   // removing the last old photo is what moves a book to the new set
+  _fullSlotReplaced(i);
   const imgs = [ ...formData.interiorImages || [] ];
   while (imgs.length < entry.slots) imgs.push(null);
   imgs[i] = null;
@@ -20161,8 +20196,10 @@ async function handleInteriorImages(e) {
   // The multi-image path never had this bug: _assignCommitInterior maps overlay
   // position -> storage index through fullRequiredIdx(). This now does the same.
   // Walk REQUIRED POSITIONS, not raw storage indices, and translate at the end.
+  _stampFullSet();
   const _reqI = fullRequiredIdx(formData);
   const imgs = [ ...formData.interiorImages || [] ];
+  if (fullRetakeSlot(_tappedInteriorSlot)) imgs[_tappedInteriorSlot] = null;   // retaking this one: replace it, do not look for an empty slot
   while (imgs.length < FULL_SLOT_COUNT) imgs.push(null);
   imgs.length = FULL_SLOT_COUNT;
   // Where the tapped slot sits among the REQUIRED ones. -1 (a slot this binding
@@ -20174,7 +20211,7 @@ async function handleInteriorImages(e) {
     let probed = 0;
     while (imgs[_reqI[pos]] && probed < _reqI.length) { pos = (pos + 1) % _reqI.length; probed++; }
     if (probed >= _reqI.length) break;   // every required slot is full
-    imgs[_reqI[pos]] = newImgs[n];
+    imgs[_reqI[pos]] = newImgs[n]; _fullSlotReplaced(_reqI[pos]);
   }
   formData.interiorImages = imgs;
   formData._imagesChanged = true;
@@ -20756,7 +20793,7 @@ async function submitFullAssessment() {
     alert("This book is not eligible for Full Assessment.");
     return;
   }
-  const entry = isFullAssessmentEligible(formData) || { slots: FULL_SLOT_COUNT, slotDefs: FULL_SLOTS };
+  const entry = isFullAssessmentEligible(formData) || { slots: FULL_SLOT_COUNT, slotDefs: fullSlotsOf(formData) };
   // v5.28: only the slots this book's binding actually asks for. A square-bound
   // or glue-bound book has nulls sitting in the dropped positions, so filtering
   // the whole array for truthy values would under-count and block submission.
@@ -20768,7 +20805,17 @@ async function submitFullAssessment() {
     alert(`Please fill all ${_reqIdx.length} slots before submitting.`);
     return;
   }
-  if (!_unlimitedOn() && typeof window._userCredits === "number" && window._userCredits < 1) {
+  const _v2 = fullSetOf(formData) === 2;
+  const _retakeKey = (_v2 && formData.fullRetake && formData.fullRetake.key) || null;
+  // A re-run judges the book as it stood BEFORE the last Full, so a retake that clears a photo
+  // can also undo what the bad photo did. If anything else has re-graded the book since (or the
+  // Full was the older kind), the book as it stands now is the starting point.
+  const _rg0 = formData.roboGrade || {};
+  const _fb = formData.fullBase;
+  const _base = (_v2 && _fb && _fb.afterPg === String(formData.predictedGrade) && _fb.afterBack === (_rg0.backScore ?? null) && _fb.afterSpine === (_rg0.spineScore ?? null)) ? _fb : null;
+  const _priorPG = _base ? _base.pg : (formData.predictedGrade || formData.assessedCGCGrade || null);
+  const _start = { back: _base ? _base.back : (_rg0.backScore ?? null), spine: _base ? _base.spine : (_rg0.spineScore ?? null), score: _base ? _base.score : (_rg0.score ?? null) };
+  if (!_retakeKey && !_unlimitedOn() && typeof window._userCredits === "number" && window._userCredits < 1) {
     showBuyCredits();
     return;
   }
@@ -20785,7 +20832,7 @@ async function submitFullAssessment() {
   // S16: run the 8-image Full Assessment scan animation (1.0s per scan) while the
   // API call is in flight — mirrors the standard/Deep flow's scan shell.
   _capturePrevAssessResult(); // S20: Full revises the prior grade — show it sliding in
-  const fullScanController = window.RobograderScan ? window.RobograderScan.runScanAnimation(interior, "full") : {
+  const fullScanController = window.RobograderScan ? window.RobograderScan.runScanAnimation(interior, _v2 ? "full2" : "full") : {
     promise: Promise.resolve(),
     cancel: () => {}
   };
@@ -20799,6 +20846,12 @@ async function submitFullAssessment() {
       if (window.RobograderScan && window.RobograderScan.dismiss) window.RobograderScan.dismiss();
       throw new Error("Image compression failed: " + e.message + ". Try retaking the photos.");
     });
+    // The back cover (scale, same-book check) and the centerfold shot go along with the new six.
+    const _ctx = [ null, null ];
+    if (_v2) for (const k of [ 0, 1 ]) {
+      const _src = (formData.images || [])[k + 1];
+      if (_src) try { _ctx[k] = (await compressImagesSequentially([ _src ]))[0]; } catch (e) { console.warn("[FULL] context photo skipped:", e.message); }
+    }
     const token = window._currentUser ? await window._currentUser.getIdToken() : null;
     // S16: Start the API call BEFORE awaiting the scan so they run in parallel
     const apiPromise = fetch("/api/assess_full", {
@@ -20815,19 +20868,20 @@ async function submitFullAssessment() {
         issueNumber: formData.issue || "",
         interiorImages: compressed,
         slotKeys: _reqKeys,            // v5.28: matches `interiorImages` above, 3 / 5 / 6 long
+        ...(_v2 ? { backCover: _ctx[0], interiorPhoto: _ctx[1], issueDate: formData.issueDate || "", publisher: formData.publisher || "", printing: formData.printing || "", retakeOf: _retakeKey } : {}),
         binding: bindingOf(formData),  // so the server can word the prompt for this construction
         labelDetected: !!formData.labelDetected,
         initialAssessmentComplete: true,
         deepAssessmentComplete: true,
         roboScore: formData.roboGrade && formData.roboGrade.score != null ? formData.roboGrade.score : null,
-        predictedGrade: formData.predictedGrade || formData.assessedCGCGrade || null,
+        predictedGrade: _priorPG,
         fmvTier: (typeof fmvTierOf === "function" ? fmvTierOf(formData) : null),  // server re-checks Full gate (>= 6)
         rgGrade: (typeof rgV3ForComic === "function" ? ((rgV3ForComic(formData) || {}).grade != null ? (rgV3ForComic(formData) || {}).grade : null) : null),  // S22: v3 RG for the near-perfect Full gate
         fullUnlockReason: formData.fullUnlockReason || null,
         initialPageQuality: formData.pageQuality || "",
         priorConditionAssessment: formData.aiAssessment || "",
         priorDefectNotes: formData.aiGraderNotes || "",
-        initialAssessment: formData.roboGrade || null,
+        initialAssessment: _base ? { ..._rg0, backScore: _base.back, spineScore: _base.spine, defects: (_rg0.defects || []).filter(d => d && d.fullAddition !== true) } : (formData.roboGrade || null),
         photograder: formData.photograder || null
       })
     });
@@ -20844,7 +20898,13 @@ async function submitFullAssessment() {
     // S17: use the in-chest progress tracker (same as Main) instead of a crude
     // full-screen div. The scan stage stays up; the Full overlay artwork slides
     // into the chest and the 5 step boxes light green/red as work completes.
-    const _fullSteps = [
+    const _fullSteps = _v2 ? [
+      { id: "full-staples", label: "INSPECTING STAPLES" },
+      { id: "full-spine", label: "EXAMINING SPINE" },
+      { id: "full-corners", label: "BACK CORNERS" },
+      { id: "full-list", label: "COMPARING DEFECTS" },
+      { id: "full-confirm", label: "CONFIRMING GRADE" }
+    ] : [
       { id: "full-staples", label: "INSPECTING STAPLES" },
       { id: "full-pages", label: "COUNTING PAGES" },
       { id: "full-edges", label: "EVALUATING EDGES" },
@@ -20857,9 +20917,14 @@ async function submitFullAssessment() {
     const resp = await apiPromise;
     if (!resp.ok) {
       const text = await resp.text();
+      if (resp.status === 409 && /RETAKE_USED/.test(text)) { formData.fullRetake = null; formData._imagesChanged = true; throw new Error("The free retake for this book has already been used."); }
       throw new Error("Full Assessment API error: " + text.slice(0, 300));
     }
     const result = await resp.json();
+    if (result.gateResult && result.gateResult !== "COMIC") {   // close-ups of a different book: not charged
+      showGateTerminatedPreview(result.gateResult, result.gateReason || "", null, {});
+      return;
+    }
     if (result.fullAssessmentRan === true) {
       // S22: boxes 0..(n-2) auto-light during the API call (mountTierTracker's
       // default timeline). The LAST box is held until the API returns AND that
@@ -20873,7 +20938,7 @@ async function submitFullAssessment() {
         // book (prior PG >= 9.6), and only up to 9.8. For any other book it can
         // confirm or lower but NEVER raise — this keeps the 4.0 -> 6.0 jump
         // impossible while letting a near-perfect book earn its 9.8.
-        const _priorPredFull = parseFloat(formData.predictedGrade != null && formData.predictedGrade !== "" ? formData.predictedGrade : formData.assessedCGCGrade);
+        const _priorPredFull = parseFloat(_priorPG);
         let _fullGrade = parseFloat(result.grade);
         if (Number.isFinite(_priorPredFull)) {
           if (_priorPredFull >= 9.6) {
@@ -20912,10 +20977,24 @@ async function submitFullAssessment() {
       // A re-run REPLACES its own previous entries rather than adding a second
       // copy, which is why the old ones are filtered out first.
       if (Array.isArray(result.fullDefects) && formData.roboGrade) {
+        // v7.52: the new Full is shown the list it was given and returns only what is missing
+        // from it, so earlier Full findings are dropped only when they were left off that list.
         const _priorNonFull = Array.isArray(formData.roboGrade.defects)
-          ? formData.roboGrade.defects.filter(d => d && d.fullAddition !== true)
+          ? formData.roboGrade.defects.filter(d => d && (d.fullAddition !== true || (_v2 && !_base)))
           : [];
         formData.roboGrade.defects = _priorNonFull.concat(result.fullDefects);
+      }
+      if (_v2 && formData.roboGrade) {
+        // RoboGrade moves with the new damage.
+        const _g = formData.roboGrade;
+        let _off = 0;
+        if (Number.isFinite(result.backScore) && _start.back != null) { _off += _start.back - result.backScore; _g.backScore = result.backScore; }
+        if (Number.isFinite(result.spineScore) && _start.spine != null) { _off += _start.spine - result.spineScore; _g.spineScore = result.spineScore; }
+        if (Number.isFinite(Number(_start.score)) && _start.score != null) _g.score = Math.max(0, Number(_start.score) - _off);
+        formData.fullBase = { pg: _priorPG, back: _start.back, spine: _start.spine, score: _start.score, afterPg: String(formData.predictedGrade), afterBack: _g.backScore ?? null, afterSpine: _g.spineScore ?? null };
+        const _bads = (result.imageIssues || []).filter(x => x && Number.isInteger(x.index));
+        formData.fullRetake = (result.retakeOffered && _bads.length && result._diagnostics && result._diagnostics.timingKey)
+          ? { key: result._diagnostics.timingKey, slots: _bads.map(x => ({ i: x.index, problem: x.problem, done: false })) } : null;
       }
       // v6.43 - SNAPSHOT THE PHOTOGRADER BEFORE THE FULL REWRITES IT.
       // mergePhotograder takes the WORST letter across every pass. A Full
@@ -21027,7 +21106,10 @@ async function submitFullAssessment() {
           _cb.style.color = "#fff";
           _cb.disabled = false;
           _cb.style.cursor = "pointer";
-          _cb.onclick = () => {
+          _cb.onclick = async () => {
+            // v7.52: photos it could not use are shown here, once, in the camera's red frame.
+            const _rt = formData.fullRetake;
+            const _again = !!(_rt && _rt.slots.length) && await _askRetake(null, null, _rt.slots.map(x => ({ url: interior[x.i], problem: x.problem })));
             if (window.RobograderScan && window.RobograderScan.dismiss) window.RobograderScan.dismiss();
             // v6.63: submitForm() already routes to detail; this is a second
             // chance, not a duplicate. What was missing is the case where
@@ -21039,6 +21121,7 @@ async function submitFullAssessment() {
             (async () => {
               try { await submitForm(); } catch (e) { console.error("[complete] submitForm:", e); }
               const _id = formData && formData.id;
+              if (_again && _id && items.find(c => c.id === _id)) { showEditToSection(_id, "full"); return; }
               if (_id && items.find(c => c.id === _id)) { showDetail(_id); return; }
               console.error("[complete] could not route to detail; id=" + _id + " view=" + view);
               if (typeof showList === "function") showList();
@@ -21106,6 +21189,10 @@ const CAMERA_GUIDE_INTERIOR = [
   "guide_staple_ext_lower.svg",  // exterior_bottom_staple
   "guide_staple_interior.svg",   // interior_staple
 ];
+
+// v7.52: the new six, in FULL_SLOTS order. The back corners are the same shapes as the front ones.
+const CAMERA_GUIDE_FULL = [ "guide_staple_ext_upper.svg", "guide_staple_ext_lower.svg", "guide_corner_tl.svg", "guide_corner_tr.svg", "guide_corner_bl.svg", "guide_corner_br.svg" ];
+const CAMERA_SLOT_ORIENTATION_FULL = [ "landscape", "landscape", "portrait", "portrait", "portrait", "portrait" ];
 
 const CAMERA_GUIDE_INTERIOR_COVER = [
   "guide_interior_front.svg",    // interior_cover_front
@@ -21724,7 +21811,7 @@ function applyCameraOrientationState() {
     return true;
   }
   const {kind: kind, current: current} = _cameraState;
-  const preferred = kind === "corner" ? "portrait" : kind === "signature" ? "landscape" : kind === "insert" ? (CAMERA_SLOT_ORIENTATION_INSERT[current] || "portrait") : kind === "coupon" ? (CAMERA_SLOT_ORIENTATION_COUPON[current] || "portrait") : kind === "interiorCover" ? "landscape" : kind === "interior" ? (CAMERA_SLOT_ORIENTATION_INTERIOR[current] || "landscape") : kind === "restoration" ? (CAMERA_SLOT_ORIENTATION_RESTORATION[current] || "portrait") : kind === "uvfront" ? "portrait" : kind === "carddeep" ? (CAMERA_SLOT_ORIENTATION_CARDDEEP[current] || "portrait") : (_cameraState.isCard ? (CAMERA_SLOT_ORIENTATION_CARD[current] || "portrait") : CAMERA_SLOT_ORIENTATION_MAIN[current]);
+  const preferred = kind === "corner" ? "portrait" : kind === "signature" ? "landscape" : kind === "insert" ? (CAMERA_SLOT_ORIENTATION_INSERT[current] || "portrait") : kind === "coupon" ? (CAMERA_SLOT_ORIENTATION_COUPON[current] || "portrait") : kind === "interiorCover" ? "landscape" : kind === "interior" ? ((fullSetOf(formData) === 2 ? CAMERA_SLOT_ORIENTATION_FULL : CAMERA_SLOT_ORIENTATION_INTERIOR)[current] || "landscape") : kind === "restoration" ? (CAMERA_SLOT_ORIENTATION_RESTORATION[current] || "portrait") : kind === "uvfront" ? "portrait" : kind === "carddeep" ? (CAMERA_SLOT_ORIENTATION_CARDDEEP[current] || "portrait") : (_cameraState.isCard ? (CAMERA_SLOT_ORIENTATION_CARD[current] || "portrait") : CAMERA_SLOT_ORIENTATION_MAIN[current]);
   const actual = getCurrentOrientation();
   const match = preferred === actual;
   const card = document.getElementById("camera-rotate-card");
@@ -21824,17 +21911,20 @@ function _photoProblem(src, w0, h0, wantGlare) {
   return null;
 }
 // Shows the photo in a red frame. Resolves true to retake, false to keep it.
-function _askRetake(dataUrl, problem) {
+// v7.52: also used after a Full, for the photos it could not use (a list, over the whole page).
+function _askRetake(dataUrl, problem, after) {
   return new Promise(resolve => {
     const el = document.createElement("div");
     el.id = "camera-retake";
-    el.innerHTML = `<div class="crt-frame"><img alt=""><span>${problem === "glare" ? "GLARE" : "BLURRY"}</span></div>
-      <div class="crt-btns"><button class="rg-btn rg-btn-secondary rg-btn-md">Keep</button><button class="rg-btn rg-btn-primary rg-btn-md">Retake</button></div>`;
-    el.querySelector("img").src = dataUrl;
+    const shots = after ? after : [ { url: dataUrl, problem: problem } ];
+    if (after) { el.className = "crt-after"; if (shots.length > 1) el.classList.add("crt-many"); }
+    el.innerHTML = `<div class="crt-shots">${shots.map(x => `<div class="crt-frame"><img alt=""><span>${_FULL_PROBLEM_TAG[x.problem] || "BLURRY"}</span></div>`).join("")}</div>
+      <div class="crt-btns"><button class="rg-btn rg-btn-secondary rg-btn-md">Keep</button><button class="rg-btn rg-btn-primary rg-btn-md">${after ? "Free retake" : "Retake"}</button></div>`;
+    el.querySelectorAll("img").forEach((im, k) => { im.src = shots[k].url; });
     const [keep, again] = el.querySelectorAll("button");
     const done = v => { el.remove(); resolve(v); };
     keep.onclick = () => done(false); again.onclick = () => done(true);
-    document.getElementById("camera-modal").appendChild(el);
+    (after ? document.body : document.getElementById("camera-modal")).appendChild(el);
   });
 }
 
@@ -21864,8 +21954,8 @@ function cameraOpenSlot(slotIndex) {
     }
   }
   const {kind: kind, mode: mode, queue: queue} = _cameraState;
-  const guideFile = (kind === "corner" ? CAMERA_GUIDE_CORNER : kind === "signature" ? [ null, null ] : kind === "insert" ? [ null, null ] : kind === "coupon" ? [ null, null ] : kind === "interiorCover" ? CAMERA_GUIDE_INTERIOR_COVER : kind === "interior" ? CAMERA_GUIDE_INTERIOR : kind === "restoration" ? CAMERA_GUIDE_RESTORATION : kind === "uvfront" ? [ CAMERA_GUIDE_MAIN[0] ] : kind === "carddeep" ? CAMERA_GUIDE_CARDDEEP : (_cameraState.isCard ? CAMERA_GUIDE_CARD : CAMERA_GUIDE_MAIN))[slotIndex];
-  const label = (kind === "corner" ? CAMERA_LABEL_CORNER : kind === "signature" ? [ "Signature 1", "Signature 2" ] : kind === "insert" ? [ "Insert spread", "Top edge + cover" ] : kind === "coupon" ? [ "Coupon / pin-up page", "Page + cover" ] : kind === "interiorCover" ? [ "Interior Front", "Interior Back" ] : kind === "interior" ? FULL_SLOTS.map(s => s.label) : kind === "restoration" ? RESTORATION_SLOTS.map(s => s.label) : kind === "uvfront" ? [ "UV FRONT" ] : kind === "carddeep" ? CAMERA_LABEL_CARDDEEP : (_cameraState.isCard ? CAMERA_LABEL_CARD : CAMERA_LABEL_MAIN))[slotIndex];
+  const guideFile = (kind === "corner" ? CAMERA_GUIDE_CORNER : kind === "signature" ? [ null, null ] : kind === "insert" ? [ null, null ] : kind === "coupon" ? [ null, null ] : kind === "interiorCover" ? CAMERA_GUIDE_INTERIOR_COVER : kind === "interior" ? (fullSetOf(formData) === 2 ? CAMERA_GUIDE_FULL : CAMERA_GUIDE_INTERIOR) : kind === "restoration" ? CAMERA_GUIDE_RESTORATION : kind === "uvfront" ? [ CAMERA_GUIDE_MAIN[0] ] : kind === "carddeep" ? CAMERA_GUIDE_CARDDEEP : (_cameraState.isCard ? CAMERA_GUIDE_CARD : CAMERA_GUIDE_MAIN))[slotIndex];
+  const label = (kind === "corner" ? CAMERA_LABEL_CORNER : kind === "signature" ? [ "Signature 1", "Signature 2" ] : kind === "insert" ? [ "Insert spread", "Top edge + cover" ] : kind === "coupon" ? [ "Coupon / pin-up page", "Page + cover" ] : kind === "interiorCover" ? [ "Interior Front", "Interior Back" ] : kind === "interior" ? fullSlotsOf(formData).map(s => s.label) : kind === "restoration" ? RESTORATION_SLOTS.map(s => s.label) : kind === "uvfront" ? [ "UV FRONT" ] : kind === "carddeep" ? CAMERA_LABEL_CARDDEEP : (_cameraState.isCard ? CAMERA_LABEL_CARD : CAMERA_LABEL_MAIN))[slotIndex];
   const labelEl = document.getElementById("camera-slot-label");
   if (labelEl) labelEl.textContent = (label || "").toUpperCase();
   const orientationMatch = applyCameraOrientationState();
@@ -22059,7 +22149,7 @@ async function cameraCapture() {
   const _ck = _cameraState.kind;
   if (_ck !== "restoration" && _ck !== "uvfront") {
     const _wantGlare = _ck !== "carddeep" && !_cameraState.isCard && !(_ck === "main" && _cameraState.current === 3)
-      && !(_ck === "interior" && _cameraState.current === fullSlotIndex("outer_edge"));
+      && !(_ck === "interior" && fullKeyAt(formData, _cameraState.current) === "outer_edge");
     const _bad = _photoProblem(canvas, videoW, videoH, _wantGlare);
     if (_bad && await _askRetake(dataUrl, _bad)) {
       if (captureBtn) captureBtn.disabled = false;
@@ -22483,6 +22573,7 @@ async function runCropperSequence(captures, kind) {
     }
     const listKey = kind === "corner" ? "cornerImages" : kind === "signature" ? "signatureImages" : kind === "insert" ? "insertImages" : kind === "coupon" ? "couponImages" : kind === "interiorCover" ? "interiorCoverImages" : kind === "interior" ? "interiorImages" : kind === "restoration" ? "restorationImages" : kind === "carddeep" ? "cardDeepImages" : "images";
     const metaKey = kind === "corner" ? "cornerMeta" : kind === "signature" ? "signatureMeta" : kind === "insert" ? "insertMeta" : kind === "coupon" ? "couponMeta" : kind === "interiorCover" ? "interiorCoverMeta" : kind === "interior" ? "interiorMeta" : kind === "restoration" ? "restorationMeta" : kind === "carddeep" ? "cardDeepMeta" : "imagesMeta";
+    if (kind === "interior") { _stampFullSet(); _fullSlotReplaced(cap.slot); }
     const list = [ ...formData[listKey] || [] ];
     while (list.length <= cap.slot) list.push(null);
     // S16: Interior Staples auto-rotate 90° CW at capture time
@@ -22524,7 +22615,7 @@ async function runCropperSequence(captures, kind) {
     // bug is fixed — Deep's Interior Front/Back (interiorCover) and Full's three
     // EDGE shots (Top/Outer/Bottom). Corner macros and the three staple shots
     // don't benefit from cropping, so they skip it.
-    const _edgeCropSlots = [ fullSlotIndex("top_pages"), fullSlotIndex("outer_edge"), fullSlotIndex("bottom_pages") ];
+    const _edgeCropSlots = [ fullSlotIndex("top_pages", formData), fullSlotIndex("outer_edge", formData), fullSlotIndex("bottom_pages", formData) ];
     const _wantsAutoCrop = kind === "main"
       || kind === "interiorCover"
       || (kind === "interior" && _edgeCropSlots.includes(cap.slot));

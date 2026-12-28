@@ -159,5 +159,31 @@ ok('a null grade is passed through untouched', G(null, 9.0, 0).grade === null);
 ok('a missing prior cannot gate anything', G(9.8, NaN, 3).grade === 9.8 && G(9.8, NaN, 3).blocked === null);
 ok('the boundary is inclusive: exactly 9.6 may raise', G(9.8, 9.6, 0).grade === 9.8);
 
+// ── v7.52: the new six (lib/full_prompt.js) ───────────────────────────────
+const { mergeFull, FULL_KEYS_V2, fullReviewContent, fullReviewRules, refBackNames } = await import('./lib/full_prompt.js');
+{
+  const good = Object.fromEntries(FULL_KEYS_V2.map(k => [k, 'ok']));
+  const d = (severity, category = 'Spine') => ({ type: 'Staple rust', location: 'top staple', severity, category });
+  const m = (o, prior, b = 18, s = 17) => mergeFull({ photos: good, add: [], ...o }, { priorGrade: prior, backScore: b, spineScore: s });
+  ok('new: nothing added, the grade holds even if the model says lower', m({ grade: '7.0' }, 8.5).grade === 8.5);
+  ok('new: nothing added, the grade holds even if the model says higher', m({ grade: '9.4', confirm98: true }, 9.2).grade === 9.2);
+  ok('new: 9.6 becomes 9.8 only when confirmed', m({ grade: '9.8', confirm98: true }, 9.6).grade === 9.8 && m({ grade: '9.8' }, 9.6).grade === 9.6);
+  ok('new: 9.6 stays when a photo was unusable', m({ grade: '9.8', confirm98: true, photos: { ...good, back_tl: 'blurry' } }, 9.6).grade === 9.6);
+  ok('new: a Low find costs at most one step, and only from 9.0', m({ add: [d('Low')], grade: '8.0' }, 9.4).grade === 9.2 && m({ add: [d('Low')], grade: '5.0' }, 7.0).grade === 7.0);
+  ok('new: a Med find costs at most three steps', m({ add: [d('Med')], grade: '5.0' }, 9.4).grade === 8.5);
+  ok('new: a High find is not limited', m({ add: [d('High')], grade: '4.0' }, 9.4).grade === 4.0);
+  ok('new: a find never raises', m({ add: [d('High')], grade: '9.8', confirm98: true }, 9.6).grade === 9.6);
+  const x = m({ add: [d('Med')], grade: '9.0', backScore: 10, spineScore: 12 }, 9.4);
+  ok('new: only the scores of the damaged areas move, and only down', x.spineScore === 12 && x.backScore === 18);
+  ok('new: a score never rises', m({ add: [d('Med')], grade: '9.0', spineScore: 20 }, 9.4).spineScore === 17);
+  ok('new: bad photos are reported with their slot', JSON.stringify(mergeFull({ photos: { ...good, back_bl: 'glare' } }, { priorGrade: 8 }).imageIssues) === JSON.stringify([{ index: 4, slot: 'back_bl', problem: 'glare' }]));
+  ok('new: the applied gate agrees with the merge', G(9.8, 9.6, 0).grade === 9.8 && G(8.5, 9.4, 1).grade === 8.5);
+  const im = { type: 'image', source: {} };
+  const c = fullReviewContent({ blocks: Object.fromEntries(FULL_KEYS_V2.map(k => [k, im])), backCover: im, interiorPhoto: im, refBack: null, book: 'X', list: '', binding: 'square' });
+  ok('new: eight photos, each with a label', c.filter(b => b.type === 'image').length === 8 && c.filter(b => b.type === 'text' && /CLOSE-UP/.test(b.text)).length >= 6);
+  ok('new: the Photograder rubric is filled in', !/\$\{/.test(fullReviewRules('RUBRIC')) && /RUBRIC/.test(fullReviewRules('RUBRIC')));
+  ok('new: reference names', refBackNames({ title: 'The Avengers', issue: '2', issueDate: 'Nov 1963' }).includes('avengers_2_1963_back.jpg'));
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed.');
 process.exit(fail ? 1 : 0);

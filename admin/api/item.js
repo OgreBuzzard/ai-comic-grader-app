@@ -335,6 +335,7 @@ export default async function handler(req, res) {
       images,
       cornerImages,
       interiorImages,
+      fullSet: flat.fullSet === 2 ? 2 : 1,   // which six close-ups those are (v7.52)
       interiorCoverImages,
       // S20 (#50): restoration report text + flag for the admin detail view.
       restorationReport: flat.restorationReport || '',
