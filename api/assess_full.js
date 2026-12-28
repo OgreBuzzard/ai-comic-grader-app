@@ -860,6 +860,10 @@ Rules:
 
     phaseTimings.totalMs = Date.now() - T0;
     result._diagnostics.phaseTimings = phaseTimings;
+    // v7.51: for the Calibration Studio, as Main and Deep already do.
+    result._diagnostics.inputTokens = _inputTokens; result._diagnostics.outputTokens = _outputTokens;
+    result._diagnostics.costUsd = costOf({ input_tokens: _inputTokens || 0, output_tokens: _outputTokens || 0,
+      cache_read_input_tokens: _cacheReadInputTokens || 0, cache_creation_input_tokens: _cacheCreationInputTokens || 0 }, PRIMARY_MODEL, '1h');
 
     // Timing record for diagnostics
     try {

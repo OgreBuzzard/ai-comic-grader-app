@@ -1737,6 +1737,14 @@ onAuthStateChanged(auth, async user => {
       z-index: 6;
     }
     #camera-focusing.active { opacity: 1; }
+    #camera-retake { position: absolute; inset: 0; z-index: 30; background: rgba(0,0,0,0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+      padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px); }
+    #camera-retake .crt-frame { position: relative; display: flex; min-height: 0; border: 5px solid #cc4436; border-radius: 10px; overflow: hidden; }
+    #camera-retake .crt-frame img { display: block; max-width: 100%; max-height: 72vh; object-fit: contain; }
+    #camera-retake .crt-frame span { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: #cc4436; color: #fff; font-weight: 800; letter-spacing: 2px; font-size: 15px; padding: 6px 14px; border-radius: 6px; }
+    #camera-retake .crt-btns { display: flex; gap: 14px; }
+    #camera-retake .crt-btns button:first-child { background: transparent; color: #fff; border: 1.5px solid #8a9a7a; }
+    #camera-retake .crt-btns button:last-child { background: #b8d820; color: #14200a; }
     /* S16: slab-detection indicator — a small rounded pill centered over the
        viewfinder (replaces reusing the 32px slot label, which clipped). */
     #camera-checking {
@@ -2601,7 +2609,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.50";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.51";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2612,7 +2620,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.50");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.51");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -3725,8 +3733,8 @@ const FULL_GHOSTS = {
   top_pages: 'assets/ghosts/Top_Edge.jpg',
   outer_edge: 'assets/ghosts/Outer_Edge.jpg',
   bottom_pages: 'assets/ghosts/Bottom_Edge.jpg',
-  exterior_top_staple: 'assets/ghosts/Exterior_Top_Staple.jpg',
-  exterior_bottom_staple: 'assets/ghosts/Exterior_Bottom_Staple.jpg',
+  exterior_top_staple: 'assets/ghosts/Upper_Spine.jpg',
+  exterior_bottom_staple: 'assets/ghosts/Lower_Spine.jpg',
   interior_staple: 'assets/ghosts/Interior_Staple.jpg'
 };
 function fullSlotIndex(key) {
@@ -16422,7 +16430,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.50"),
+      appVersion: (window.RG_GRADING_VERSION || "7.51"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -21087,16 +21095,15 @@ const CAMERA_GUIDE_CORNER = [ "guide_corner_tl.svg", "guide_corner_tr.svg", "gui
 
 // S21: overlays for the Full-assessment (kind "interior"), Deep interior-cover
 // (kind "interiorCover"), and Restoration (kind "restoration") slots — previously
-// none. The exterior top/bottom staple SVGs are identical, so both slots point at
-// guide_staple_ext_upper.svg; the interior front/back SVGs are identical, so both
+// none. The interior front/back SVGs are identical, so both
 // point at guide_interior_front.svg. guide_edge_bottom is the mirror of _top.
-// (Matt can delete the unreferenced guide_staple_ext_lower.svg / guide_interior_back.svg.)
+// v7.51: the two exterior staple guides differ now: each shows its own end of the spine.
 const CAMERA_GUIDE_INTERIOR = [
   "guide_edge_top.svg",          // top_pages
   "guide_edge_outer.svg",        // outer_edge
   "guide_edge_bottom.svg",       // bottom_pages
   "guide_staple_ext_upper.svg",  // exterior_top_staple
-  "guide_staple_ext_upper.svg",  // exterior_bottom_staple
+  "guide_staple_ext_lower.svg",  // exterior_bottom_staple
   "guide_staple_interior.svg",   // interior_staple
 ];
 
@@ -21749,32 +21756,86 @@ function applyCameraOrientationState() {
   return match;
 }
 
-// S16: Apply near-field focus for macro/zoomed slots (staples, corners).
-// Sets focusDistance to ~5cm (2 inches) for close-up shots. Falls back
-// gracefully if the device doesn't support focusDistance.
-async function _applyMacroFocus(isMacro) {
+// v7.51: close-up slots used to LOCK Android focus at 5 cm (2 inches). Nobody holds a phone
+// that close, so the preview was soft and the shutter had 350 ms to recover. Continuous
+// autofocus on every slot now. (iOS exposes no focus control to a web page.)
+async function _applyMacroFocus() {
   try {
     const stream = _cameraState && _cameraState.stream;
-    if (!stream) return;
-    const track = stream.getVideoTracks()[0];
-    if (!track) return;
-    const caps = track.getCapabilities ? track.getCapabilities() : null;
-    if (caps && caps.focusDistance) {
-      if (isMacro) {
-        // Near-field: set focus to minimum supported distance or 5cm
-        const nearDist = Math.max(caps.focusDistance.min || 0.03, 0.05);
-        await track.applyConstraints({ advanced: [{ focusMode: "manual", focusDistance: nearDist }] });
-      } else {
-        // Normal: return to continuous autofocus
-        await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+    const track = stream && stream.getVideoTracks()[0];
+    if (track) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+  } catch (_e) { /* not supported on this device */ }
+}
+
+// v7.51: BLUR AND GLARE, checked on the phone the moment a photo is taken. No model call.
+// Tuned on the 939 calibration photos so that it only speaks up when it is obvious:
+// blur flagged 5 of them, glare 3.
+//   Blur  - in the most detailed parts of the middle of the frame, how much of the contrast
+//           survives at one pixel against four. Sharp edges ~0.25, soft ones under 0.1.
+//   Glare - the largest pure-white patch that does not run off the frame (a white desk does).
+function _photoProblem(src, w0, h0, wantGlare) {
+  try {
+    const cw = Math.round(w0 * 0.75), ch = Math.round(h0 * 0.8);
+    const k = Math.min(1, 1200 / Math.max(cw, ch));
+    const w = Math.round(cw * k), h = Math.round(ch * k);
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(src, (w0 - cw) / 2, (h0 - ch) / 2, cw, ch, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+    for (let i = 0; i < g.length; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    const T = 60, scores = [];
+    for (let ty = 0; ty + T + 4 <= h; ty += T) for (let tx = 0; tx + T + 4 <= w; tx += T) {
+      let d1 = 0, d4 = 0;
+      for (let yy = ty; yy < ty + T; yy++) for (let xx = tx; xx < tx + T; xx++) {
+        const i = yy * w + xx, v = g[i];
+        d1 += (g[i + 1] - v) ** 2 + (g[i + w] - v) ** 2;
+        d4 += (g[i + 4] - v) ** 2 + (g[i + 4 * w] - v) ** 2;
       }
-    } else if (isMacro) {
-      // No focusDistance support — try single-shot focus as best effort
-      await track.applyConstraints({ advanced: [{ focusMode: "single-shot" }] });
+      if (d4 / (T * T) > 250) scores.push(d1 / d4);
     }
-  } catch (_e) {
-    // focusDistance not supported on this device — silent fallback
-  }
+    if (scores.length >= 6) {
+      scores.sort((a, b) => a - b);
+      if (scores[Math.floor((scores.length - 1) * 0.85)] < 0.095) return "blurry";
+    }
+    if (wantGlare) {
+      const st = Math.max(1, Math.round(Math.max(w, h) / 240)), W = Math.floor(w / st), H = Math.floor(h / st);
+      const m = new Uint8Array(W * H);
+      for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) {
+        const i = (yy * st * w + xx * st) * 4;
+        if (d[i] >= 248 && d[i + 1] >= 248 && d[i + 2] >= 248) m[yy * W + xx] = 1;
+      }
+      let best = 0;
+      for (let q = 0; q < m.length; q++) {
+        if (m[q] !== 1) continue;
+        const stack = [q]; m[q] = 2; let n = 0, edge = false;
+        while (stack.length) {
+          const i = stack.pop(), xx = i % W, yy = (i - xx) / W; n++;
+          if (!xx || !yy || xx === W - 1 || yy === H - 1) edge = true;
+          if (xx > 0 && m[i - 1] === 1) { m[i - 1] = 2; stack.push(i - 1); }
+          if (xx < W - 1 && m[i + 1] === 1) { m[i + 1] = 2; stack.push(i + 1); }
+          if (yy > 0 && m[i - W] === 1) { m[i - W] = 2; stack.push(i - W); }
+          if (yy < H - 1 && m[i + W] === 1) { m[i + W] = 2; stack.push(i + W); }
+        }
+        if (!edge && n > best) best = n;
+      }
+      if (best / m.length > 0.004) return "glare";
+    }
+  } catch (e) { console.warn("[camera] photo check skipped:", e); }
+  return null;
+}
+// Shows the photo in a red frame. Resolves true to retake, false to keep it.
+function _askRetake(dataUrl, problem) {
+  return new Promise(resolve => {
+    const el = document.createElement("div");
+    el.id = "camera-retake";
+    el.innerHTML = `<div class="crt-frame"><img alt=""><span>${problem === "glare" ? "GLARE" : "BLURRY"}</span></div>
+      <div class="crt-btns"><button class="rg-btn rg-btn-secondary rg-btn-md">Keep</button><button class="rg-btn rg-btn-primary rg-btn-md">Retake</button></div>`;
+    el.querySelector("img").src = dataUrl;
+    const [keep, again] = el.querySelectorAll("button");
+    const done = v => { el.remove(); resolve(v); };
+    keep.onclick = () => done(false); again.onclick = () => done(true);
+    document.getElementById("camera-modal").appendChild(el);
+  });
 }
 
 function cameraOpenSlot(slotIndex) {
@@ -21830,7 +21891,7 @@ function cameraOpenSlot(slotIndex) {
   if (!_cameraState._guideSeq) _cameraState._guideSeq = 0;
   const guideSeq = ++_cameraState._guideSeq;
   if (guideFile) {
-    fetch("/assets/guides/" + guideFile + "?v=s16").then(r => r.text()).then(svgText => {
+    fetch("/assets/guides/" + guideFile + "?v=751").then(r => r.text()).then(svgText => {
       if (_cameraState && _cameraState._guideSeq === guideSeq) {
         guideEl.innerHTML = svgText;
       }
@@ -21993,6 +22054,19 @@ async function cameraCapture() {
       + "; viewfinder showed " + Math.round(stageW / _cs) + "x" + Math.round(stageH / _cs));
   } catch (e) {}
   const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+  // Not under UV light (dark on purpose). Glare is not asked of cards (foil), nor of the
+  // spine shot, which wants a low light raking across the cover.
+  const _ck = _cameraState.kind;
+  if (_ck !== "restoration" && _ck !== "uvfront") {
+    const _wantGlare = _ck !== "carddeep" && !_cameraState.isCard && !(_ck === "main" && _cameraState.current === 3)
+      && !(_ck === "interior" && _cameraState.current === fullSlotIndex("outer_edge"));
+    const _bad = _photoProblem(canvas, videoW, videoH, _wantGlare);
+    if (_bad && await _askRetake(dataUrl, _bad)) {
+      if (captureBtn) captureBtn.disabled = false;
+      return;
+    }
+    if (!_cameraState) return;
+  }
   _cameraState.captures.push({
     slot: _cameraState.current,
     dataUrl: dataUrl

@@ -673,6 +673,7 @@ export default async function handler(req, res) {
     ['mighty-thor', 'thor'],
     ['journey-into-mystery', 'thor'],
     ['amazing-spider-man', 'spider-man'],
+    ['wolverine-limited-series', 'wolverine'],   // 1982; the year in the file name keeps it off the 1988 #1
   ];
   function refSlugCandidates(title) {
     const slug = x => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -717,6 +718,9 @@ export default async function handler(req, res) {
         if (_yr) _bases.push(`${_s}_${_iss}_${_yr}`);
         _bases.push(`${_s}_${_iss}`);
       }
+      // v7.51: the model dates a December or January book a year either way (Web of Spider-Man
+      // 1 comes back 1984 five times in twelve), and the exact year used to miss the file.
+      if (_yr) for (const _s of _slugs) _bases.push(`${_s}_${_iss}_${_yr - 1}`, `${_s}_${_iss}_${_yr + 1}`);
       for (const _b of _bases) {
         const _frontUrl = `${baseUrl}/reference_covers/${_b}_front.jpg`;
         const _fr = await fetchWithTimeout(_frontUrl, {}, 5000);

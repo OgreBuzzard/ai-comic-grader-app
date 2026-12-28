@@ -639,7 +639,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
           // Main did — the 1963 book identifies as "The X-Men" -> x-men.
           const _slug = x => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
           const _ALI = [['x-men','uncanny-x-men'],['incredible-hulk','hulk'],['invincible-iron-man','iron-man'],
-                        ['mighty-thor','thor'],['journey-into-mystery','thor'],['amazing-spider-man','spider-man']];
+                        ['mighty-thor','thor'],['journey-into-mystery','thor'],['amazing-spider-man','spider-man'],['wolverine-limited-series','wolverine']];
           const _sl = (() => {
             const out = new Set();
             [_slug(String(_rt).replace(/^the\s+/i, '')), _slug(_rt)].filter(Boolean).forEach(sd => {
@@ -651,6 +651,7 @@ This is a repeat scoring pass. The narrative is discarded unread, so do not writ
           const _is = String(_ri).replace(/^#/, '').replace(/^0+(\d)/, '$1').trim();
           const _yr = (() => { const _m = String(initialAssessment.issueDate || '').match(/(?:19|20)\d{2}/); return _m ? _m[0] : null; })();
           const _cands = []; for (const _s of _sl) { if (_yr) _cands.push(`${_s}_${_is}_${_yr}`); _cands.push(`${_s}_${_is}`); }
+          if (_yr) for (const _s of _sl) _cands.push(`${_s}_${_is}_${+_yr - 1}`, `${_s}_${_is}_${+_yr + 1}`);   // v7.51, as in assess.js
           for (const _b of _cands) {
             const _fr = await fetch(`${_bu}/reference_covers/${_b}_front.jpg`);
             if (!_fr.ok) continue;
