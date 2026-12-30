@@ -2615,18 +2615,18 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.52";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.53";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
       // on a label is a claim about what graded the book, not about which CSS
       // fix was live that day. See lib/version.js and HOW_WE_WORK section 10a.
-      window.RG_EPOCH = window.RG_EPOCH || "7.52";
+      window.RG_EPOCH = window.RG_EPOCH || "7.53";
       (function(){
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.52");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.53");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -16453,7 +16453,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.52"),
+      appVersion: (window.RG_GRADING_VERSION || "7.53"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -18354,7 +18354,7 @@ function renderForm() {
     const _free = !!(formData.fullRetake && formData.fullRetake.key);
     const _new = fullSetOf(formData) === 2;
     const btnLabel = assessing ? "Assessing…" : _free ? (_left ? `RETAKE ${_left} PHOTO${_left > 1 ? "S" : ""}` : "RUN AGAIN") : _fullDone ? `RE-RUN FULL ASSESSMENT${filled < N ? ` (${filled}/${N})` : ""}` : `FULL ASSESSMENT${filled < N ? ` (${filled}/${N})` : ""}`;
-    return `\n          <div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n            <div id="full-staple-section" style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">FULL ASSESSMENT - ${_new ? "SPINE AND BACK" : "EDGES AND STAPLES"}</div>\n            <div style="font-size:11px;color:#9a9a8a;margin-bottom:10px;line-height:1.5">${_new ? "A close look at the spine, staples and back corners." : "Checks for staple wear and missing pages."} For a near-perfect book, this is the pass that can confirm a perfect 10. For any other book it confirms the grade and can only lower it if a previously-unseen defect is revealed.</div>\n            ${renderFullSlotGrid(interior, {editable: true})}\n            <input id="interior-photo-input" type="file" accept="image/*" multiple onchange="handleInteriorImages(event)" style="display:none">\n            <div style="display:flex;justify-content:center;margin-top:12px">\n              <button id="full-assess-btn" ${_free ? 'data-free="1" ' : ""}class="rg-btn rg-btn-assess rg-btn-gold${assessing ? ' assessing' : ''}" onclick="submitFullAssessment()" ${ready && !_left ? "" : "disabled"}>\n                ${btnLabel}\n              </button>\n            </div>\n          </div>\n        `;
+    return `\n          <div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n            <div id="full-staple-section" style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">FULL ASSESSMENT - ${_new ? "SPINE AND BACK" : "EDGES AND STAPLES"}</div>\n            <div style="font-size:11px;color:#9a9a8a;margin-bottom:10px;line-height:1.5">${_new ? "A close look at the spine, staples and back corners." : "Checks for staple wear and missing pages."} For a near-perfect book, this is the pass that can confirm a perfect 10. ${_new ? "For any other book it confirms the grade, and changes it only if the close-ups show new damage or clear up an earlier finding." : "For any other book it confirms the grade and can only lower it if a previously-unseen defect is revealed."}</div>\n            ${renderFullSlotGrid(interior, {editable: true})}\n            <input id="interior-photo-input" type="file" accept="image/*" multiple onchange="handleInteriorImages(event)" style="display:none">\n            <div style="display:flex;justify-content:center;margin-top:12px">\n              <button id="full-assess-btn" ${_free ? 'data-free="1" ' : ""}class="rg-btn rg-btn-assess rg-btn-gold${assessing ? ' assessing' : ''}" onclick="submitFullAssessment()" ${ready && !_left ? "" : "disabled"}>\n                ${btnLabel}\n              </button>\n            </div>\n          </div>\n        `;
   })()}\n      ${(() => {
     if (!showRestorationTier(formData)) return "";
     if (isRestorationCheckComplete(formData)) {
@@ -20812,7 +20812,9 @@ async function submitFullAssessment() {
   // Full was the older kind), the book as it stands now is the starting point.
   const _rg0 = formData.roboGrade || {};
   const _fb = formData.fullBase;
-  const _base = (_v2 && _fb && _fb.afterPg === String(formData.predictedGrade) && _fb.afterBack === (_rg0.backScore ?? null) && _fb.afterSpine === (_rg0.spineScore ?? null)) ? _fb : null;
+  const _base = (_v2 && _fb && _fb.afterPg === String(formData.predictedGrade) && _fb.afterBack === (_rg0.backScore ?? null) && _fb.afterSpine === (_rg0.spineScore ?? null) && (_fb.afterN == null || _fb.afterN === (_rg0.defects || []).length)) ? _fb : null;
+  // The list as it stood before the last Full: that Full may have removed entries from it.
+  const _listSent = _base ? (_base.defects || (_rg0.defects || []).filter(d => d && d.fullAddition !== true)) : (_rg0.defects || []);
   const _priorPG = _base ? _base.pg : (formData.predictedGrade || formData.assessedCGCGrade || null);
   const _start = { back: _base ? _base.back : (_rg0.backScore ?? null), spine: _base ? _base.spine : (_rg0.spineScore ?? null), score: _base ? _base.score : (_rg0.score ?? null) };
   if (!_retakeKey && !_unlimitedOn() && typeof window._userCredits === "number" && window._userCredits < 1) {
@@ -20881,7 +20883,7 @@ async function submitFullAssessment() {
         initialPageQuality: formData.pageQuality || "",
         priorConditionAssessment: formData.aiAssessment || "",
         priorDefectNotes: formData.aiGraderNotes || "",
-        initialAssessment: _base ? { ..._rg0, backScore: _base.back, spineScore: _base.spine, defects: (_rg0.defects || []).filter(d => d && d.fullAddition !== true) } : (formData.roboGrade || null),
+        initialAssessment: _base ? { ..._rg0, backScore: _base.back, spineScore: _base.spine, defects: _listSent } : (formData.roboGrade || null),
         photograder: formData.photograder || null
       })
     });
@@ -20936,14 +20938,14 @@ async function submitFullAssessment() {
       if (result.grade != null && Number.isFinite(parseFloat(result.grade))) {
         // S22: Full may raise the predicted grade ONLY for an otherwise-perfect
         // book (prior PG >= 9.6), and only up to 9.8. For any other book it can
-        // confirm or lower but NEVER raise — this keeps the 4.0 -> 6.0 jump
+        // confirm or lower but NEVER raise (except v7.53, below) — this keeps the 4.0 -> 6.0 jump
         // impossible while letting a near-perfect book earn its 9.8.
         const _priorPredFull = parseFloat(_priorPG);
         let _fullGrade = parseFloat(result.grade);
         if (Number.isFinite(_priorPredFull)) {
           if (_priorPredFull >= 9.6) {
             if (_fullGrade > 9.8) _fullGrade = 9.8; // perfect-book ceiling for PG
-          } else if (_fullGrade > _priorPredFull) {
+          } else if (_fullGrade > _priorPredFull && !(_v2 && (result.corrections || []).length)) {   // v7.53: a corrected Back or Spine defect may raise it
             console.warn("[FULL] server grade " + _fullGrade + " > prior " + _priorPredFull + " — clamping (Full cannot raise a non-perfect book)");
             _fullGrade = _priorPredFull;
           }
@@ -20982,7 +20984,8 @@ async function submitFullAssessment() {
         const _priorNonFull = Array.isArray(formData.roboGrade.defects)
           ? formData.roboGrade.defects.filter(d => d && (d.fullAddition !== true || (_v2 && !_base)))
           : [];
-        formData.roboGrade.defects = _priorNonFull.concat(result.fullDefects);
+        // v7.53: the new Full sends the list back with its Back and Spine corrections made.
+        formData.roboGrade.defects = (_v2 && Array.isArray(result.defectsAfter) ? result.defectsAfter : _priorNonFull).concat(result.fullDefects);
       }
       if (_v2 && formData.roboGrade) {
         // RoboGrade moves with the new damage.
@@ -20991,7 +20994,7 @@ async function submitFullAssessment() {
         if (Number.isFinite(result.backScore) && _start.back != null) { _off += _start.back - result.backScore; _g.backScore = result.backScore; }
         if (Number.isFinite(result.spineScore) && _start.spine != null) { _off += _start.spine - result.spineScore; _g.spineScore = result.spineScore; }
         if (Number.isFinite(Number(_start.score)) && _start.score != null) _g.score = Math.max(0, Number(_start.score) - _off);
-        formData.fullBase = { pg: _priorPG, back: _start.back, spine: _start.spine, score: _start.score, afterPg: String(formData.predictedGrade), afterBack: _g.backScore ?? null, afterSpine: _g.spineScore ?? null };
+        formData.fullBase = { pg: _priorPG, back: _start.back, spine: _start.spine, score: _start.score, afterPg: String(formData.predictedGrade), afterBack: _g.backScore ?? null, afterSpine: _g.spineScore ?? null, defects: _listSent, afterN: (_g.defects || []).length };
         const _bads = (result.imageIssues || []).filter(x => x && Number.isInteger(x.index));
         formData.fullRetake = (result.retakeOffered && _bads.length && result._diagnostics && result._diagnostics.timingKey)
           ? { key: result._diagnostics.timingKey, slots: _bads.map(x => ({ i: x.index, problem: x.problem, done: false })) } : null;

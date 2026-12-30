@@ -178,6 +178,25 @@ const { mergeFull, FULL_KEYS_V2, fullReviewContent, fullReviewRules, refBackName
   ok('new: a score never rises', m({ add: [d('Med')], grade: '9.0', spineScore: 20 }, 9.4).spineScore === 17);
   ok('new: bad photos are reported with their slot', JSON.stringify(mergeFull({ photos: { ...good, back_bl: 'glare' } }, { priorGrade: 8 }).imageIssues) === JSON.stringify([{ index: 4, slot: 'back_bl', problem: 'glare' }]));
   ok('new: the applied gate agrees with the merge', G(9.8, 9.6, 0).grade === 9.8 && G(8.5, 9.4, 1).grade === 8.5);
+  {
+    const L = [{ type: 'Page Quality', category: 'Interior' }, { type: 'Crease', location: 'back cover, bottom left', category: 'Back', severity: 'High', colorBreaking: true },
+      { type: 'Spine stress', category: 'Spine', severity: 'Med' }, { type: 'Cover detached at lower staple', category: 'Spine', severity: 'High' }, { type: 'Edge wear', category: 'Front', severity: 'Med' }];
+    const c = (o, prior = 7.0) => mergeFull({ photos: good, add: [], ...o }, { priorGrade: prior, backScore: 12, spineScore: 12, defects: L });
+    const rm = (n, photo) => ({ remove: [{ n, photo, why: 'glare' }] });
+    const a = c({ ...rm(1, 'back_bl'), grade: '9.0', backScore: 20, spineScore: 20 });
+    ok('fix: a false back crease goes, the grade rises two steps at most', a.list.length === 4 && a.grade === 8.0 && a.backScore === 16 && a.spineScore === 12);
+    ok('fix: never past 9.6', c({ ...rm(1, 'back_bl'), grade: '9.8', confirm98: true }, 9.4).grade === 9.6);
+    ok('fix: a spine photo cannot clear a back defect', c({ ...rm(1, 'upper_spine'), grade: '9.0' }).grade === 7.0);
+    ok('fix: an unusable photo clears nothing', c({ ...rm(1, 'back_bl'), grade: '9.0', photos: { ...good, back_bl: 'glare' } }).list.length === 5);
+    ok('fix: a detached cover cannot be cleared from outside', c({ ...rm(3, 'lower_spine'), grade: '9.0' }).list.length === 5);
+    ok('fix: front defects are off limits', c({ ...rm(4, 'back_tl'), grade: '9.0' }).list.length === 5);
+    const d2 = c({ downgrade: [{ n: 1, photo: 'back_bl', severity: 'Low', colorBreaking: false, why: 'ink whole' }], grade: '7.5' });
+    ok('fix: a downgrade keeps the entry and lets the grade rise', d2.list[1].severity === 'Low' && d2.list[1].colorBreaking === false && d2.grade === 7.5);
+    ok('fix: a downgrade cannot raise a severity', c({ downgrade: [{ n: 2, photo: 'upper_spine', severity: 'High' }], grade: '6.0' }).corrections.length === 0);
+    const e = c({ ...rm(2, 'upper_spine'), add: [d('High', 'Back')], grade: '8.0' });
+    ok('fix: worse new damage beats a small correction', e.grade === 7.0);
+    ok('fix: the client list is not mutated', L.length === 5 && L[1].severity === 'High');
+  }
   const im = { type: 'image', source: {} };
   const c = fullReviewContent({ blocks: Object.fromEntries(FULL_KEYS_V2.map(k => [k, im])), backCover: im, interiorPhoto: im, refBack: null, book: 'X', list: '', binding: 'square' });
   ok('new: eight photos, each with a label', c.filter(b => b.type === 'image').length === 8 && c.filter(b => b.type === 'text' && /CLOSE-UP/.test(b.text)).length >= 6);

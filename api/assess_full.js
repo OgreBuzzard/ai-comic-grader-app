@@ -775,7 +775,7 @@ Rules:
         return res.status(200).json(_mm);
       }
       const _ia = (initialAssessment && typeof initialAssessment === 'object') ? initialAssessment : {};
-      _merged = mergeFull(parsed, { priorGrade: predictedGrade, backScore: _ia.backScore, spineScore: _ia.spineScore });
+      _merged = mergeFull(parsed, { priorGrade: predictedGrade, backScore: _ia.backScore, spineScore: _ia.spineScore, defects: _ia.defects });
       // Hand the rest of this function what the older prompt used to return.
       parsed = { ...parsed, grade: _merged.grade, fullDefects: _merged.add, imageIssues: _merged.imageIssues,
         aiAssessment: typeof priorConditionAssessment === 'string' ? priorConditionAssessment : '',
@@ -822,7 +822,8 @@ Rules:
     // run the user has already paid for.
     const _priorPG = parseFloat(predictedGrade);
     const _fullDefects = _sanitizeFullDefects(parsed.fullDefects);
-    const _gated = applyFullGradeGate(grade, _priorPG, _fullDefects.length);
+    // The new Full's limits are in mergeFull(); this gate is the older prompt's.
+    const _gated = _merged ? { grade, blocked: null } : applyFullGradeGate(grade, _priorPG, _fullDefects.length);
     grade = _gated.grade;
     if (_gated.blocked) {
       console.log('[full-grade-gate] ' + _gated.blocked
@@ -914,7 +915,7 @@ Rules:
       // re-assess and through a Batch, none of which ever see these six images
       // and none of which could therefore re-derive them.
       fullDefects: _fullDefects,
-      ...(_merged ? { backScore: _merged.backScore, spineScore: _merged.spineScore, retakeOffered: _merged.imageIssues.length > 0 && !_retake } : {}),
+      ...(_merged ? { backScore: _merged.backScore, spineScore: _merged.spineScore, defectsAfter: _merged.list, corrections: _merged.corrections, retakeOffered: _merged.imageIssues.length > 0 && !_retake } : {}),
       restorationFlags: Array.isArray(parsed.restorationFlags) ? parsed.restorationFlags.map(String).slice(0, 8) : [],
       photograder: _fullPG,
       _diagnostics: { phaseTimings }
@@ -977,7 +978,7 @@ Rules:
           // averaging Main, Deep, Full, Batch passes and Post-Cleaning into one
           // number, which is why it could not answer "what does a Main cost".
           kind: 'full',
-          ...(_merged ? { fullSet: 2, retakeOffered: result.retakeOffered, unusablePhotos: _merged.imageIssues.map(x => x.slot + ':' + x.problem), addedDefects: _fullDefects.length, ...(_retake ? { retake: true } : {}) } : {}),
+          ...(_merged ? { fullSet: 2, retakeOffered: result.retakeOffered, unusablePhotos: _merged.imageIssues.map(x => x.slot + ':' + x.problem), addedDefects: _fullDefects.length, correctedDefects: _merged.corrections.map(c => `${c.action} ${c.type} (${c.photo})`), ...(_retake ? { retake: true } : {}) } : {}),
           ...(_creditDebited ? {
             creditSettled: false,
             creditPendingUid: _fullUid || null,
