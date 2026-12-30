@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Camera test</title>
+<!-- Matt, 2026-12-29. Not linked from anywhere. Takes the same close-up three ways so the app's camera code is
+     changed on evidence. Nothing is uploaded. A = what index.html does today on a close-up slot. -->
+<style>
+body{margin:0;background:#14200a;color:#fff;font:600 15px system-ui;padding:env(safe-area-inset-top) 12px 40px;text-align:center}
+#v{width:100%;height:58vh;object-fit:cover;background:#000;border-radius:10px;margin-top:10px}
+button,label.b{display:inline-block;margin:12px 5px;padding:14px 24px;border:0;border-radius:10px;background:#b8d820;color:#14200a;font:800 16px system-ui}
+button:disabled{opacity:.4}label.b{background:none;color:#fff;border:1.5px solid #8a9a7a}
+#msg{min-height:22px;margin-top:10px}#out img{width:100%;border-radius:8px;margin-top:12px}
+</style></head><body>
+<video id="v" playsinline autoplay muted></video>
+<div id="msg">Hold over a back corner until it looks sharp, then tap Shoot.</div>
+<button id="go" disabled>Shoot</button><label class="b">Add iPhone Camera shot<input id="f" type="file" accept="image/*" capture="environment" hidden></label>
+<div id="out"></div><button id="save" style="display:none">Save result</button>
+<script>
+const $=i=>document.getElementById(i),v=$('v'),wait=ms=>new Promise(r=>setTimeout(r,ms));
+let stream,cams=[],shots=[],info=[],sheet;
+const android=/android/i.test(navigator.userAgent);
+const say=t=>$('msg').textContent=t;
+async function open(id,zoom){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  const c={width:{ideal:2560},height:{ideal:1920}};if(id)c.deviceId={exact:id};else c.facingMode={ideal:'environment'};if(zoom>1)c.zoom=zoom;
+  stream=await navigator.mediaDevices.getUserMedia({video:c,audio:false});v.srcObject=stream;await v.play().catch(()=>{});
+  const t=stream.getVideoTracks()[0],k=t.getCapabilities?t.getCapabilities():{};
+  if(zoom>1&&k.zoom)await t.applyConstraints({advanced:[{zoom:Math.min(k.zoom.max,Math.max(k.zoom.min,zoom))}]}).catch(()=>{});
+  await t.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+  return t;}
+const find=(...n)=>{for(const x of n){const d=cams.find(c=>c.label.toLowerCase()===x);if(d)return d}return null};
+async function toCanvas(src){ // Blob or video -> full size canvas, upright
+  if(src===v){const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);return c}
+  const u=URL.createObjectURL(src),im=new Image;await new Promise((r,j)=>{im.onload=r;im.onerror=()=>j(new Error('cannot read photo'));im.src=u});
+  const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);URL.revokeObjectURL(u);return c}
+async function graded(c){ // exactly what the app sends: 0.92, then 1200 px at 0.65
+  const a=new Image;a.src=c.toDataURL('image/jpeg',.92);await a.decode();const s=Math.min(1,1200/Math.max(a.width,a.height)),g=document.createElement('canvas');
+  g.width=Math.round(a.width*s);g.height=Math.round(a.height*s);g.getContext('2d').drawImage(a,0,0,g.width,g.height);const b=new Image;b.src=g.toDataURL('image/jpeg',.65);await b.decode();return b}
+function sharp(im){const n=500,c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d');x.drawImage(im,(im.width-n)/2,(im.height-n)/2,n,n,0,0,n,n);const d=x.getImageData(0,0,n,n).data,L=i=>d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;let s=0,q=0,m=0;
+  for(let y=1;y<n-1;y++)for(let z=1;z<n-1;z++){const i=y*n+z,l=4*L(i)-L(i-1)-L(i+1)-L(i-n)-L(i+n);s+=l;q+=l*l;m++}return Math.round(q/m-(s/m)**2)}
+async function add(name,c,note){const g=await graded(c);shots.push({name,note:`${c.width} x ${c.height}${note?', '+note:''}`,g,s:sharp(g)});draw()}
+async function still(t){const ic=new ImageCapture(t),p=await ic.getPhotoCapabilities().catch(()=>null),o={};
+  if(p&&p.imageWidth&&p.imageWidth.max){o.imageWidth=p.imageWidth.max;o.imageHeight=p.imageHeight.max}
+  return ic.takePhoto(o).catch(()=>ic.takePhoto())}
+const zoomOf=t=>{const s=t.getSettings?t.getSettings():{};return s.zoom?'zoom '+(+s.zoom).toFixed(1):'no zoom'};
+function draw(){const W=640,H=640,top=70,rows=Math.ceil(shots.length/2),c=sheet=document.createElement('canvas');c.width=W*2+10;c.height=rows*(H+top)+info.length*30+20;const x=c.getContext('2d');x.fillStyle='#14200a';x.fillRect(0,0,c.width,c.height);x.fillStyle='#fff';
+  shots.forEach((s,i)=>{const X=(i%2)*(W+10),Y=Math.floor(i/2)*(H+top);x.font='800 24px system-ui';x.fillText(s.name,X+8,Y+28);x.font='500 19px system-ui';x.fillText(`${s.note}   detail ${s.s}`,X+8,Y+56);
+    x.drawImage(s.g,(s.g.width-W)/2,(s.g.height-H)/2,W,H,X,Y+top,W,H)});
+  x.font='500 18px system-ui';info.forEach((t,i)=>x.fillText(t,8,rows*(H+top)+28+i*30));
+  $('out').innerHTML='';const im=new Image;im.src=c.toDataURL('image/jpeg',.92);$('out').appendChild(im);$('save').style.display=''}
+$('go').onclick=async()=>{$('go').disabled=true;shots=[];info=[navigator.userAgent.slice(0,120),'Cameras: '+cams.map(c=>c.label).join(', ')];
+  const plain=find('back camera','back wide camera'),auto=find('back dual wide camera','back triple camera');
+  const step=async(n,f)=>{try{await f()}catch(e){info.push(n+' failed: '+(e&&e.message||e))}};
+  await step('1',async()=>{say('Hold still. 1 of 3');const t=await open(plain&&plain.deviceId,android?1:3);await wait(1500);await add('1  App today',await toCanvas(v),zoomOf(t))});
+  await step('2',async()=>{say('Hold still. 2 of 3');const t=stream.getVideoTracks()[0];if(!window.ImageCapture)throw new Error('no still photos in this browser');const c=await toCanvas(await still(t));await add('2  Still photo',c,zoomOf(t))});
+  await step('3',async()=>{if(!auto)throw new Error('no automatic close-up camera');say('Hold still. 3 of 3');const t=await open(auto.deviceId,6);await wait(2000);
+    const c=window.ImageCapture?await toCanvas(await still(t)):await toCanvas(v);await add('3  Still, automatic lens',c,zoomOf(t))});
+  draw();say('Done. Now tap Add iPhone Camera shot, from the same spot.');await open(plain&&plain.deviceId,android?1:3).catch(()=>{});$('go').disabled=false};
+$('f').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await add('4  iPhone Camera',await toCanvas(f));say('Tap Save result and send it to Claude.')}catch(x){say(x.message)}};
+$('save').onclick=()=>sheet.toBlob(async b=>{const f=new File([b],'camera_test.jpg',{type:'image/jpeg'});if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f]}).catch(()=>{})}else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=f.name;a.click()}},'image/jpeg',.92);
+(async()=>{try{await open(null,1);cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');const p=find('back camera','back wide camera');if(p)await open(p.deviceId,android?1:3);$('go').disabled=false}catch(e){say('Camera did not open: '+(e&&e.message||e))}})();
+</script></body></html>
