@@ -2615,7 +2615,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
          PWA has no build step to inject it). The native store version + platform label are
          read LIVE from Capacitor so they always match the installed build (no hardcoding).
          Renders: native -> "Robograder v4.57 • iOS v1.0.5"; PWA -> "Robograder v4.57". */
-      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.53";
+      window.RG_GRADING_VERSION = window.RG_GRADING_VERSION || "7.54";
       // v6.46: the GRADING epoch - the version the assessment last actually
       // changed at. RG_GRADING_VERSION above is the BUILD number and moves on
       // every change; this one does not. The label stamps THIS, because "V6.45"
@@ -2626,7 +2626,7 @@ if (window.Capacitor && window.Capacitor.isNativePlatform()) {
         function setVer(){
           var el = document.getElementById("rgVersionLine");
           if(!el) return;
-          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.53");
+          var base = "Robograder v" + (window.RG_GRADING_VERSION || "7.54");
           try{
             var Cap = window.Capacitor;
             if(Cap && Cap.isNativePlatform && Cap.isNativePlatform()){
@@ -8283,6 +8283,42 @@ function showDetail(id) {
     html += renderPostCleaningResults(selected);
     html += renderPostCleaningPhotos(selected);
   }
+  // v7.54, Matt: every extra photo comes after Main, Deep and Full, in this order: missed
+  // defects, coupon, insert, UV, signature. Edit, the photo reel, the public page and admin match.
+  // User-submitted uncaught-defect photos (informational; NOT graded/annotated).
+  // Rendered below every other assessment image block, above the RoboGrade panel.
+  {
+    const _udD = (selected.userDefectImages || []).filter(u => u);
+    if (_udD.length) {
+      const _udAttrs = `loading="lazy" decoding="async" onload="window.forceImgReflow(this)"`;
+      html += `<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #8a6a4a">\n        <div style="font-size:11px;color:#b08a5a;font-weight:700;letter-spacing:2px;margin-bottom:8px">DEFECTS ROBOGRADER MISSED</div>\n        <div style="display:grid;grid-template-columns:1fr;gap:6px">`;
+      _udD.forEach((url, di) => {
+        const si = (selected.userDefectImages || []).findIndex((u, i) => u === url && i >= di);
+        html += `<img class="photo-spine" src="${url}" ${_udAttrs} onclick="openUserDefectLightbox('${selected.id}',${si})">`;
+      });
+      html += `</div></div>`;
+    }
+  }
+  if (selected.type !== "card") {
+    const _coupD = (selected.couponImages || []).filter(u => u);
+    if (_coupD.length) {
+      html += `<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #3a9a5a">\n        <div style="font-size:11px;color:#3a9a5a;font-weight:700;letter-spacing:2px;margin-bottom:8px">COUPON / PIN-UP PAGE</div>\n        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">`;
+      _coupD.forEach((url, di) => {
+        const si = (selected.couponImages || []).findIndex((u, i) => u === url && i >= di);
+        html += `<div style="position:relative;border-radius:4px;overflow:hidden;background:#1a1a1a"><img src="${url}" loading="lazy" decoding="async" onclick="openCouponLightbox('${selected.id}',${si})" style="display:block;width:100%;height:auto;border-radius:inherit;cursor:zoom-in"></div>`;
+      });
+      html += `</div></div>`;
+    }
+    const _insD = (selected.insertImages || []).filter(u => u);
+    if (_insD.length) {
+      html += `<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #c8962a">\n        <div style="font-size:11px;color:#c8962a;font-weight:700;letter-spacing:2px;margin-bottom:8px">MARK JEWELERS INSERT</div>\n        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">`;
+      _insD.forEach((url, di) => {
+        const si = (selected.insertImages || []).findIndex((u, i) => u === url && i >= di);
+        html += `<div style="position:relative;border-radius:4px;overflow:hidden;background:#1a1a1a"><img src="${url}" loading="lazy" decoding="async" onclick="openInsertLightbox('${selected.id}',${si})" style="display:block;width:100%;height:auto;border-radius:inherit;cursor:zoom-in"></div>`;
+      });
+      html += `</div></div>`;
+    }
+  }
   if ((isRestorationCheckComplete(selected) || selected.restorationCheckTier || selected.restorationUnlocked) && Array.isArray(selected.restorationImages) && selected.restorationImages.some(Boolean)) {
     html += `<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #7a4ba8">\n        <div style="font-size:11px;color:#c8a8e8;font-weight:700;letter-spacing:2px;margin-bottom:8px">UV CHECK</div>\n        ${renderRestorationSlotGrid(selected.restorationImages, {editable: false, comicId: selected.id})}\n      </div>`;
   }
@@ -8295,40 +8331,6 @@ function showDetail(id) {
       sigImgs.forEach((url, displayIdx) => {
         const storageIdx = (selected.signatureImages || []).findIndex((u, i) => u === url && i >= displayIdx);
         html += `<div style="position:relative;border-radius:4px;overflow:hidden;background:#1a1a1a">\n          <img src="${url}" ${imgAttrs} onclick="openSignatureLightbox('${selected.id}',${storageIdx})" style="display:block;width:100%;height:auto;border-radius:inherit;cursor:zoom-in">\n        </div>`;
-      });
-      html += `</div></div>`;
-    }
-  }
-  if (selected.type !== "card") {
-    const _insD = (selected.insertImages || []).filter(u => u);
-    if (_insD.length) {
-      html += `<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #c8962a">\n        <div style="font-size:11px;color:#c8962a;font-weight:700;letter-spacing:2px;margin-bottom:8px">MARK JEWELERS INSERT</div>\n        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">`;
-      _insD.forEach((url, di) => {
-        const si = (selected.insertImages || []).findIndex((u, i) => u === url && i >= di);
-        html += `<div style="position:relative;border-radius:4px;overflow:hidden;background:#1a1a1a"><img src="${url}" loading="lazy" decoding="async" onclick="openInsertLightbox('${selected.id}',${si})" style="display:block;width:100%;height:auto;border-radius:inherit;cursor:zoom-in"></div>`;
-      });
-      html += `</div></div>`;
-    }
-    const _coupD = (selected.couponImages || []).filter(u => u);
-    if (_coupD.length) {
-      html += `<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #3a9a5a">\n        <div style="font-size:11px;color:#3a9a5a;font-weight:700;letter-spacing:2px;margin-bottom:8px">COUPON / PIN-UP PAGE</div>\n        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">`;
-      _coupD.forEach((url, di) => {
-        const si = (selected.couponImages || []).findIndex((u, i) => u === url && i >= di);
-        html += `<div style="position:relative;border-radius:4px;overflow:hidden;background:#1a1a1a"><img src="${url}" loading="lazy" decoding="async" onclick="openCouponLightbox('${selected.id}',${si})" style="display:block;width:100%;height:auto;border-radius:inherit;cursor:zoom-in"></div>`;
-      });
-      html += `</div></div>`;
-    }
-  }
-  // User-submitted uncaught-defect photos (informational; NOT graded/annotated).
-  // Rendered below every other assessment image block, above the RoboGrade panel.
-  {
-    const _udD = (selected.userDefectImages || []).filter(u => u);
-    if (_udD.length) {
-      const _udAttrs = `loading="lazy" decoding="async" onload="window.forceImgReflow(this)"`;
-      html += `<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #8a6a4a">\n        <div style="font-size:11px;color:#b08a5a;font-weight:700;letter-spacing:2px;margin-bottom:8px">DEFECTS ROBOGRADER MISSED</div>\n        <div style="display:grid;grid-template-columns:1fr;gap:6px">`;
-      _udD.forEach((url, di) => {
-        const si = (selected.userDefectImages || []).findIndex((u, i) => u === url && i >= di);
-        html += `<img class="photo-spine" src="${url}" ${_udAttrs} onclick="openUserDefectLightbox('${selected.id}',${si})">`;
       });
       html += `</div></div>`;
     }
@@ -9403,11 +9405,11 @@ function _comicLbEntries(c) {
   (c.interiorCoverImages || []).forEach((u, i) => push(u, null, "deep", (c.cornerImages || []).length + i, _meta(c.interiorCoverMeta, i)));
 
   pushGroup(c.interiorImages, "full", c.interiorMeta);
-  pushGroup(c.signatureImages, "signature", c.signatureMeta);
-  pushGroup(c.restorationImages, "uv", c.restorationMeta);
+  pushGroup(c.userDefectImages, "missing", c.userDefectMeta);
   pushGroup(c.couponImages, "coupon", c.couponMeta);
   pushGroup(c.insertImages, "insert", c.insertMeta);
-  pushGroup(c.userDefectImages, "missing", c.userDefectMeta);
+  pushGroup(c.restorationImages, "uv", c.restorationMeta);
+  pushGroup(c.signatureImages, "signature", c.signatureMeta);
   return e;
 }
 
@@ -16453,7 +16455,7 @@ async function exportCollection() {
     const userId = window._currentUser && window._currentUser.uid || "unknown";
     zip.file("_export_info.json", JSON.stringify({
       app: "Robograder",
-      appVersion: (window.RG_GRADING_VERSION || "7.53"),
+      appVersion: (window.RG_GRADING_VERSION || "7.54"),
       exportDate: exportDate,
       userEmail: userEmail || "unknown",
       userId: userId,
@@ -18318,31 +18320,6 @@ function renderForm() {
       : "This high-grade book can be graded more precisely with additional photos.";
     return `<div style="display:flex;justify-content:center;margin-top:12px">\n            <button id="hg-assess-btn" class="rg-btn rg-btn-assess rg-btn-silver${assessing ? ' assessing' : ''}" onclick="assessHighGrade()" ${ready ? "" : "disabled"}>\n              ${assessing ? "Assessing…" : `${baseLabel} ${haveCount < needCount ? `(${haveCount}/${needCount})` : ""}`}\n            </button>\n          </div>`;
   })()}\n      </div>` : ""}\n      ${(() => {
-    if (!hasIdentifiedSignatures(formData)) return "";
-    const sigImgs = formData.signatureImages || [ null, null ];
-    const sigGhosts = ["assets/ghosts/Signature_1.webp", "assets/ghosts/Signature_2.webp"];
-    const signerLabel = formatSignerList(formData);
-    return `\n          <div id="signature-section" style="margin-top:14px;padding-top:14px;border-top:1px dashed #7a6abf">\n            <div style="font-size:11px;color:#a08fd4;font-weight:700;letter-spacing:2px;margin-bottom:4px">SIGNATURE MACROS</div>\n            <div style="font-size:11px;color:#9a8aaa;margin-bottom:10px;line-height:1.5">\n              ${`Signature${getSignatures(formData).length > 1 ? "s" : ""} detected on this book${_sigWhere(formData)}. Add close-up photos, then run the Signature Check.`}\n            </div>\n            <div style="display:flex;flex-direction:column;gap:8px">\n              ${[ 0, 1 ].map(i => {
-      const img = sigImgs[i];
-      return img ? `<div class="drag-slot" style="height:auto;position:relative;overflow:visible" onclick="tapSlot(${i},'signature')">\n                      <img src="${img}" style="display:block;width:100%;height:auto;border-radius:inherit">\n                      <button class="slot-edit" onclick="event.stopPropagation();openCropper('signature',${i})" aria-label="Crop photo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M7 1 V17 H23"/><path d="M1 7 H17 V23"/></svg></button>\n                      <button class="slot-x" onclick="event.stopPropagation();removeSignatureImg(${i})">×</button>\n                     </div>` : `<div class="drag-slot" style="padding:0;background:#1a1a1a;aspect-ratio:2/1;position:relative;overflow:hidden" onclick="tapSlot(${i},'signature')">\n                      ${sigGhosts[i] ? `<img src="${sigGhosts[i]}" alt="" loading="lazy" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.7;pointer-events:none">` : ""}\n                      <div style="position:absolute;inset:0;pointer-events:none"><span style="position:absolute;top:8px;left:10px;background:rgba(255,255,255,0.82);color:#1a1a1a;padding:3px 8px;border-radius:4px;text-align:left"><span style="display:block;font-size:11px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase">SIGNATURE ${i + 1}${_sigLocLabel(getSignatures(formData)[i]) ? " · " + _sigLocLabel(getSignatures(formData)[i]) : ""}</span><span style="display:block;font-size:9px;font-weight:600;opacity:0.7;margin-top:1px">Tap to add</span></span></div>\n                     </div>`;
-    }).join("")}\n            </div>\n            <input id="signature-photo-input" type="file" accept="image/*" multiple onchange="handleSignatureImages(event)" style="display:none">\n            ${_signatureCheckFooter()}\n          </div>\n        `;
-  })()}\n      ${(() => {
-    if (_isCardForm || !formData.roboGrade || isBasicItem(formData) || !formData.title || !formData.issue || typeof window.matchInsert !== "function") return "";
-    // 2026-12-14 (Matt): use the LONG list. A confirmed issue (INSERT_BOOKS) or a
-    // title in its insert years (INSERT_TITLES) both get the same section.
-    const _im = window.matchInsert(formData.title, formData.issue);
-    const _yr = parseInt((String(formData.issueDate || "").match(/\b(19|20)\d{2}\b/) || [])[0], 10);
-    const _ic = _im ? null : ((typeof window.matchInsertCandidate === "function") ? window.matchInsertCandidate(formData.title, _yr) : null);
-    if (!_im && !_ic && !((formData.insertImages || []).some(Boolean) || formData.insertFinding)) return "";
-    return _renderExtraPhotoSection({ anchor: "insert-section", title: "MARK JEWELERS INSERT", blurb: "Some copies of this issue carried a Mark Jewelers or other insert card (a rare variant that adds value). If your copy has an insert bound in the centerfold, add these two optional photos to verify.", accent: "#c8962a", inputId: "insert-photo-input", tapFn: "tapInsertSlot", removeFn: "removeInsertImg", onchange: "handleInsertImages(event)", defs: insertSlotDefs(), imgs: formData.insertImages || [ null, null ], runFn: "runInsertAssessment", runLabel: "RUN INSERT CHECK", finding: formData.insertFinding, foundLabel: "INSERT" });
-  })()}
-      ${(() => {
-    if (_isCardForm || !formData.roboGrade || isBasicItem(formData) || !formData.title || !formData.issue || typeof window.matchCoupon !== "function") return "";
-    const _cm = window.matchCoupon(formData.title, formData.issue);
-    if (!_cm) return "";
-    return _renderExtraPhotoSection({ anchor: "coupon-section", title: "COUPON / PIN-UP PAGE", blurb: "This issue is known for a coupon, stamp, or pin-up page that is often cut out. Add these two optional photos to show whether it is present.", accent: "#3a9a5a", inputId: "coupon-photo-input", tapFn: "tapCouponSlot", removeFn: "removeCouponImg", onchange: "handleCouponImages(event)", defs: couponSlotDefs(_cm), imgs: formData.couponImages || [ null, null ], runFn: "runCouponAssessment", runLabel: "RUN COUPON CHECK", finding: formData.couponFinding, foundLabel: "COUPON" });
-  })()}
-      ${(() => {
     const _fullDone = isFullAssessmentComplete(formData);
     if (!showFullTier(formData)) return "";
     // v5.28: N is the REQUIRED slot count for this book's binding, not a constant.
@@ -18355,6 +18332,20 @@ function renderForm() {
     const _new = fullSetOf(formData) === 2;
     const btnLabel = assessing ? "Assessing…" : _free ? (_left ? `RETAKE ${_left} PHOTO${_left > 1 ? "S" : ""}` : "RUN AGAIN") : _fullDone ? `RE-RUN FULL ASSESSMENT${filled < N ? ` (${filled}/${N})` : ""}` : `FULL ASSESSMENT${filled < N ? ` (${filled}/${N})` : ""}`;
     return `\n          <div style="margin-top:14px;padding-top:14px;border-top:1px dashed #4a7a20">\n            <div id="full-staple-section" style="font-size:11px;color:#6abf6a;font-weight:700;letter-spacing:2px;margin-bottom:8px">FULL ASSESSMENT - ${_new ? "SPINE AND BACK" : "EDGES AND STAPLES"}</div>\n            <div style="font-size:11px;color:#9a9a8a;margin-bottom:10px;line-height:1.5">${_new ? "A close look at the spine, staples and back corners." : "Checks for staple wear and missing pages."} For a near-perfect book, this is the pass that can confirm a perfect 10. ${_new ? "For any other book it confirms the grade, and changes it only if the close-ups show new damage or clear up an earlier finding." : "For any other book it confirms the grade and can only lower it if a previously-unseen defect is revealed."}</div>\n            ${renderFullSlotGrid(interior, {editable: true})}\n            <input id="interior-photo-input" type="file" accept="image/*" multiple onchange="handleInteriorImages(event)" style="display:none">\n            <div style="display:flex;justify-content:center;margin-top:12px">\n              <button id="full-assess-btn" ${_free ? 'data-free="1" ' : ""}class="rg-btn rg-btn-assess rg-btn-gold${assessing ? ' assessing' : ''}" onclick="submitFullAssessment()" ${ready && !_left ? "" : "disabled"}>\n                ${btnLabel}\n              </button>\n            </div>\n          </div>\n        `;
+  })()}${renderBatchSection()}${renderCleanResultsForEdit()}${renderCleanSection()}${renderUserDefectSlots()}\n      ${(() => {
+    if (_isCardForm || !formData.roboGrade || isBasicItem(formData) || !formData.title || !formData.issue || typeof window.matchCoupon !== "function") return "";
+    const _cm = window.matchCoupon(formData.title, formData.issue);
+    if (!_cm) return "";
+    return _renderExtraPhotoSection({ anchor: "coupon-section", title: "COUPON / PIN-UP PAGE", blurb: "This issue is known for a coupon, stamp, or pin-up page that is often cut out. Add these two optional photos to show whether it is present.", accent: "#3a9a5a", inputId: "coupon-photo-input", tapFn: "tapCouponSlot", removeFn: "removeCouponImg", onchange: "handleCouponImages(event)", defs: couponSlotDefs(_cm), imgs: formData.couponImages || [ null, null ], runFn: "runCouponAssessment", runLabel: "RUN COUPON CHECK", finding: formData.couponFinding, foundLabel: "COUPON" });
+  })()}\n      ${(() => {
+    if (_isCardForm || !formData.roboGrade || isBasicItem(formData) || !formData.title || !formData.issue || typeof window.matchInsert !== "function") return "";
+    // 2026-12-14 (Matt): use the LONG list. A confirmed issue (INSERT_BOOKS) or a
+    // title in its insert years (INSERT_TITLES) both get the same section.
+    const _im = window.matchInsert(formData.title, formData.issue);
+    const _yr = parseInt((String(formData.issueDate || "").match(/\b(19|20)\d{2}\b/) || [])[0], 10);
+    const _ic = _im ? null : ((typeof window.matchInsertCandidate === "function") ? window.matchInsertCandidate(formData.title, _yr) : null);
+    if (!_im && !_ic && !((formData.insertImages || []).some(Boolean) || formData.insertFinding)) return "";
+    return _renderExtraPhotoSection({ anchor: "insert-section", title: "MARK JEWELERS INSERT", blurb: "Some copies of this issue carried a Mark Jewelers or other insert card (a rare variant that adds value). If your copy has an insert bound in the centerfold, add these two optional photos to verify.", accent: "#c8962a", inputId: "insert-photo-input", tapFn: "tapInsertSlot", removeFn: "removeInsertImg", onchange: "handleInsertImages(event)", defs: insertSlotDefs(), imgs: formData.insertImages || [ null, null ], runFn: "runInsertAssessment", runLabel: "RUN INSERT CHECK", finding: formData.insertFinding, foundLabel: "INSERT" });
   })()}\n      ${(() => {
     if (!showRestorationTier(formData)) return "";
     if (isRestorationCheckComplete(formData)) {
@@ -18379,7 +18370,16 @@ function renderForm() {
     const _uvLeft = uvChecksLeft(formData);
     if (_uvLeft <= 0) return "";
     return `\n          <div id="uv-section" style="margin-top:14px;padding-top:14px;border-top:1px dashed #7a4ba8">\n            <div style="font-size:11px;color:#c8a8e8;font-weight:700;letter-spacing:2px;margin-bottom:8px">UV CHECK — FREE</div>\n            <div style="font-size:11px;color:#9a8aaa;margin-bottom:10px;line-height:1.5">\n              Color touch is ink added to hide a defect. It's the one kind of restoration that can only be seen under a blacklight. Photograph the front and back covers under a UV flashlight in a dark room and Robograder will report any ink that does not match the rest. No credit is used.\n            </div>\n            ${renderRestorationSlotGrid(rImgs, {editable: true})}\n            <input id="restoration-photo-input" type="file" accept="image/*" multiple onchange="handleRestorationImages(event)" style="display:none">\n            <div style="display:flex;justify-content:center;margin-top:12px">\n              <button id="restoration-check-btn" class="rg-btn rg-btn-assess rg-btn-purple${assessing ? ' assessing' : ''}" onclick="submitRestorationCheck()" ${rReady ? "" : "disabled"}>\n                ${assessing ? "Checking…" : `UV CHECK ${rFilled < RESTORATION_SLOT_COUNT ? `(${rFilled}/${RESTORATION_SLOT_COUNT})` : `(${_uvLeft} LEFT)`}`}\n              </button>\n            </div>\n          </div>\n        `;
-  })()}${renderBatchSection()}${renderCleanResultsForEdit()}${renderCleanSection()}${renderUserDefectSlots()}\n      <input id="photo-input" type="file" accept="image/*" multiple onchange="handleImages(event)" style="display:none">\n      <input id="userdefect-photo-input" type="file" accept="image/*" onchange="handleUserDefectImages(event)" style="display:none">\n      <input id="restoration-photo-input" type="file" accept="image/*" onchange="handleRestorationImages(event)" style="display:none">\n\n      \x3c!-- S11: Pre-assessment Grader Notes (Option B for the chicken-and-egg\n           problem). For graded books in slabs, the official grader notes are\n           highly informative inputs to the AI assessment — but we don't\n           know a book is graded until after the AI has assessed it, so the\n           field would normally be unavailable on first-pass. This collapsible\n           section gives users who have a slabbed book a way to enter the\n           grader notes BEFORE running the assessment. Defaults closed so\n           the standard image-first flow stays visually clean for raw books;\n           opens with a single tap. Only renders pre-assessment in the\n           image-first flow (no _assessed, no _addManualMode, no isEdit) —\n           after assessment, the Grader Notes field appears in the normal\n           form section below where it can also be edited. --\x3e\n      \x3c!-- The "Optional: official label info" collapsible was removed in S12.\n           It let users type CGC/PSA grader notes BEFORE assessment to nudge\n           accuracy. Pulled because:\n           - Used by an extreme minority of users (only those entering\n             already-graded books and willing to transcribe slab text)\n           - Cluttered the otherwise-clean image-first Add flow\n           - The same info can still be typed in the post-assessment form\n             where the Grader Notes field still lives.\n           If we want this back later, the JS field (formData.graderNotes)\n           still wires through to assess.js — only the UI was removed. --\x3e\n\n    </div>\n    ${isEdit || _assessed || _addManualMode ? `\n    ${""}\n    ${formData.roboGrade ? "" : `<div class="form-grid-2">
+  })()}\n      ${(() => {
+    if (!hasIdentifiedSignatures(formData)) return "";
+    const sigImgs = formData.signatureImages || [ null, null ];
+    const sigGhosts = ["assets/ghosts/Signature_1.webp", "assets/ghosts/Signature_2.webp"];
+    const signerLabel = formatSignerList(formData);
+    return `\n          <div id="signature-section" style="margin-top:14px;padding-top:14px;border-top:1px dashed #7a6abf">\n            <div style="font-size:11px;color:#a08fd4;font-weight:700;letter-spacing:2px;margin-bottom:4px">SIGNATURE MACROS</div>\n            <div style="font-size:11px;color:#9a8aaa;margin-bottom:10px;line-height:1.5">\n              ${`Signature${getSignatures(formData).length > 1 ? "s" : ""} detected on this book${_sigWhere(formData)}. Add close-up photos, then run the Signature Check.`}\n            </div>\n            <div style="display:flex;flex-direction:column;gap:8px">\n              ${[ 0, 1 ].map(i => {
+      const img = sigImgs[i];
+      return img ? `<div class="drag-slot" style="height:auto;position:relative;overflow:visible" onclick="tapSlot(${i},'signature')">\n                      <img src="${img}" style="display:block;width:100%;height:auto;border-radius:inherit">\n                      <button class="slot-edit" onclick="event.stopPropagation();openCropper('signature',${i})" aria-label="Crop photo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M7 1 V17 H23"/><path d="M1 7 H17 V23"/></svg></button>\n                      <button class="slot-x" onclick="event.stopPropagation();removeSignatureImg(${i})">×</button>\n                     </div>` : `<div class="drag-slot" style="padding:0;background:#1a1a1a;aspect-ratio:2/1;position:relative;overflow:hidden" onclick="tapSlot(${i},'signature')">\n                      ${sigGhosts[i] ? `<img src="${sigGhosts[i]}" alt="" loading="lazy" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.7;pointer-events:none">` : ""}\n                      <div style="position:absolute;inset:0;pointer-events:none"><span style="position:absolute;top:8px;left:10px;background:rgba(255,255,255,0.82);color:#1a1a1a;padding:3px 8px;border-radius:4px;text-align:left"><span style="display:block;font-size:11px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase">SIGNATURE ${i + 1}${_sigLocLabel(getSignatures(formData)[i]) ? " · " + _sigLocLabel(getSignatures(formData)[i]) : ""}</span><span style="display:block;font-size:9px;font-weight:600;opacity:0.7;margin-top:1px">Tap to add</span></span></div>\n                     </div>`;
+    }).join("")}\n            </div>\n            <input id="signature-photo-input" type="file" accept="image/*" multiple onchange="handleSignatureImages(event)" style="display:none">\n            ${_signatureCheckFooter()}\n          </div>\n        `;
+  })()}\n      <input id="photo-input" type="file" accept="image/*" multiple onchange="handleImages(event)" style="display:none">\n      <input id="userdefect-photo-input" type="file" accept="image/*" onchange="handleUserDefectImages(event)" style="display:none">\n      <input id="restoration-photo-input" type="file" accept="image/*" onchange="handleRestorationImages(event)" style="display:none">\n\n      \x3c!-- S11: Pre-assessment Grader Notes (Option B for the chicken-and-egg\n           problem). For graded books in slabs, the official grader notes are\n           highly informative inputs to the AI assessment — but we don't\n           know a book is graded until after the AI has assessed it, so the\n           field would normally be unavailable on first-pass. This collapsible\n           section gives users who have a slabbed book a way to enter the\n           grader notes BEFORE running the assessment. Defaults closed so\n           the standard image-first flow stays visually clean for raw books;\n           opens with a single tap. Only renders pre-assessment in the\n           image-first flow (no _assessed, no _addManualMode, no isEdit) —\n           after assessment, the Grader Notes field appears in the normal\n           form section below where it can also be edited. --\x3e\n      \x3c!-- The "Optional: official label info" collapsible was removed in S12.\n           It let users type CGC/PSA grader notes BEFORE assessment to nudge\n           accuracy. Pulled because:\n           - Used by an extreme minority of users (only those entering\n             already-graded books and willing to transcribe slab text)\n           - Cluttered the otherwise-clean image-first Add flow\n           - The same info can still be typed in the post-assessment form\n             where the Grader Notes field still lives.\n           If we want this back later, the JS field (formData.graderNotes)\n           still wires through to assess.js — only the UI was removed. --\x3e\n\n    </div>\n    ${isEdit || _assessed || _addManualMode ? `\n    ${""}\n    ${formData.roboGrade ? "" : `<div class="form-grid-2">
       \x3c!-- Title gets a special handler (not the generic tf) because we need
            live-toggle the save button as the user types. --\x3e
       <div><label class="field-label">Title<span style="color:#c0392b;margin-left:2px">*</span></label><input id="title-input" value="${esc(formData.title || "")}" oninput="formData.title=this.value;refreshSaveButtonLock()" placeholder="Series title"></div>

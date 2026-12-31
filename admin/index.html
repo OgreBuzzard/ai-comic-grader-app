@@ -3693,7 +3693,8 @@ function renderItemDetail(it) {
       // userDefectImages ("Add a defect photo Robograder missed").
       const clsByName = { 'Interior Covers': 'spread', 'Signature': 'sig' };
       const esc = escapeAttr;
-      let out = [['Interior Covers', it.interiorCoverImages], ['Signature', it.signatureImages], ['Coupon', it.couponImages], ['Insert', it.insertImages], ['User Defect Photos', it.userDefectImages], ['Cleaning \u2014 Before', it.cleanBeforeImages], ['Cleaning \u2014 After', it.cleanAfterImages]]
+      // v7.54, Matt: Main, Deep and Full first, then the extras in the app's order.
+      const groups = list => list
         .filter(([_, a]) => a && a.length)
         .map(([name, arr]) => `
         <h3 class="section-h" style="margin-top:20px;">${name} (${arr.length})</h3>
@@ -3704,6 +3705,7 @@ function renderItemDetail(it) {
               <img src="${esc(url)}" alt="" loading="lazy">
             </div>`).join('')}
         </div>`).join('');
+      let out = groups([['Interior Covers', it.interiorCoverImages]]);
       // S21: self-contained tile (does not inherit .img-wrap img rules) so the
       // staple SQUARE + strip aspects render exactly. Keeps openAdminLightbox for
       // the lightbox nav + Download-all scraping.
@@ -3722,6 +3724,7 @@ function renderItemDetail(it) {
         if (iI[2]) out += `<div style="margin-top:6px">${tile(iI[2], '5/1', 'Bottom Pages')}</div>`;
         }
       }
+      out += groups([['Cleaning \u2014 Before', it.cleanBeforeImages], ['Cleaning \u2014 After', it.cleanAfterImages], ['User Defect Photos', it.userDefectImages], ['Coupon', it.couponImages], ['Insert', it.insertImages]]);
       // Restoration: shares the square + Outer Edge 4:1; UV + interior-cover pairs kept.
       const rI = it.restorationImages;
       if (rI && rI.length) {
@@ -3731,6 +3734,7 @@ function renderItemDetail(it) {
         if (rI[4]) out += `<div style="margin-top:6px">${tile(rI[4], '4/1', 'Outer Edge')}</div>`;
         if (rI[5] || rI[6]) out += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">${tile(rI[5], '3/2', 'Interior Front')}${tile(rI[6], '3/2', 'Interior Back')}</div>`;
       }
+      out += groups([['Signature', it.signatureImages]]);
       return out;
     })()}
 
